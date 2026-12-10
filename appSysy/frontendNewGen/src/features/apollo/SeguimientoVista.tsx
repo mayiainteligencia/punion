@@ -6,7 +6,7 @@ import {
 import { api, type ActividadApi, type ProspectoApi, type Tono } from '../../infrastructure/apollo/api';
 import { BentoItem } from '../../ui/layouts/BentoGrid';
 import { BarList } from '../../ui/charts/charts';
-import { Aviso, Boton, Card, DataTable, Etiqueta, useToast } from '../../ui/widgets';
+import { Aviso, Ayuda, Boton, Card, DataTable, Etiqueta, useToast } from '../../ui/widgets';
 import { Kpis } from './comun';
 import './SeguimientoVista.css';
 import type { VistaProps } from './registro';
@@ -66,10 +66,16 @@ export function SeguimientoVista({ subId }: VistaProps) {
   const pct = (n: number) => (contactados ? `${Math.round((100 * n) / contactados)}%` : '0%');
 
   const botonSync = (
-    <Boton disabled={sincronizando} onClick={sincronizar}>
-      <RefreshCw size={14} className={sincronizando ? 'seg-spin' : ''} />
-      {sincronizando ? 'Sincronizando…' : 'Sincronizar bandeja'}
-    </Boton>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <Ayuda
+        titulo="Sincronizar bandeja"
+        texto="Lee los correos nuevos de tu Outlook o Gmail conectado, detecta respuestas, rebotes y solicitudes de BAJA, y actualiza los estados automáticamente."
+      />
+      <Boton disabled={sincronizando} onClick={sincronizar}>
+        <RefreshCw size={14} className={sincronizando ? 'seg-spin' : ''} />
+        {sincronizando ? 'Sincronizando…' : 'Sincronizar bandeja'}
+      </Boton>
+    </span>
   );
   const errorBar = error && <BentoItem size="bar"><Aviso tipo="alerta">{error}</Aviso></BentoItem>;
 

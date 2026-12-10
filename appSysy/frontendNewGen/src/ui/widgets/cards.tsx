@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useState, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle, Info, X } from 'lucide-react';
+import { createContext, useCallback, useContext, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle, HelpCircle, Info, X } from 'lucide-react';
+import { useClickOutside } from '../hooks/useClickOutside';
 import './cards.css';
 
 /** Tarjeta de dashboard: título en mayúsculas, acciones a la derecha y cuerpo que hace scroll dentro de la celda bento. */
@@ -101,5 +102,43 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="toasts" aria-live="polite">{lista.map(t => <div key={t.id} className="toast"><b>{t.titulo}</b>{t.msg && <span>{t.msg}</span>}</div>)}</div>
     </ToastCtx.Provider>
+  );
+}
+
+/** Botón «?» interactivo: al hacer clic explica qué hace el campo o sección (sin cortarse dentro de tarjetas o modales). */
+export function Ayuda({ titulo, texto }: { titulo?: string; texto: ReactNode }) {
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const ref = useRef<HTMLSpanElement>(null);
+  useClickOutside(ref, () => setPos(null), pos !== null);
+
+  const alternar = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (pos) { setPos(null); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    const w = Math.min(290, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
+    const top = Math.min(r.bottom + 8, window.innerHeight - 130);
+    setPos({ top, left });
+  };
+
+  return (
+    <span className="ayuda" ref={ref}>
+      <button
+        type="button"
+        className={`ayuda__btn ${pos ? 'is-on' : ''}`}
+        aria-label={titulo ? `Ayuda: ${titulo}` : 'Ayuda'}
+        aria-expanded={pos !== null}
+        onClick={alternar}
+      >
+        <HelpCircle size={14} />
+      </button>
+      {pos && (
+        <span className="ayuda__pop" style={{ top: pos.top, left: pos.left }} role="tooltip" onClick={e => e.stopPropagation()}>
+          {titulo && <strong>{titulo}</strong>}
+          <span>{texto}</span>
+        </span>
+      )}
+    </span>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Clock, Download, Eye, FileSpreadsheet, MessageSquareCheck, Search } from 'lucide-react';
 import { api, type EstadoProspecto, type ProspectoApi, type ReporteSlug } from '../../infrastructure/apollo/api';
 import { BentoItem } from '../../ui/layouts/BentoGrid';
-import { Aviso, Card, DataTable, Etiqueta } from '../../ui/widgets';
+import { Aviso, Ayuda, Card, DataTable, Etiqueta } from '../../ui/widgets';
 import type { VistaProps } from './registro';
 import './ReportesVista.css';
 
@@ -89,7 +89,19 @@ export function ReportesVista(_: VistaProps) {
         const esActivo = activo === r.slug;
         return (
           <BentoItem key={r.slug} size="md">
-            <Card titulo={r.titulo}>
+            <Card
+              titulo={r.titulo}
+              derecha={
+                <Ayuda
+                  titulo={r.titulo}
+                  texto={r.slug === 'respondieron'
+                    ? 'Descarga un Excel enfocado en los contactos que ya contestaron, con su tono y mensaje. Ideal para pasar a ventas.'
+                    : r.slug === 'sin-respuesta'
+                      ? 'Descarga los contactos a los que ya se les envió correo pero aún no responden (y los rebotados) para darles seguimiento.'
+                      : 'Descarga el libro completo con 3 pestañas: Respondieron, Sin respuesta y Completo.'}
+                />
+              }
+            >
               <div className="rep-card">
                 <div className="rep-card__top">
                   <span className={`rep-card__icon ${r.variante === 'ok' ? 'rep-card__icon--ok' : r.variante === 'warn' ? 'rep-card__icon--warn' : ''}`}>

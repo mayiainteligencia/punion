@@ -1,5 +1,106 @@
-.correos__area { width: 100%; border-radius: 16px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); padding: 12px 14px; font: inherit; font-size: 13px; resize: vertical; }
+.correos__area {
+  width: 100%;
+  height: 155px;
+  min-height: 155px;
+  max-height: 155px;
+  overflow-y: auto;
+  resize: none;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--text);
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
 .correos__area:focus { outline: 0; border-color: var(--accent); }
+
+.correos__lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.correos__vars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.correos__var {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.correos__var:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+
+.correos__pie {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--surface2);
+  display: grid;
+  gap: 10px;
+}
+.correos__pie-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.correos__pie-box {
+  background: #ffffff;
+  color: #1b1b1b;
+  border-radius: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+}
+.correos__pie-sig {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 2px solid #1E6BFF;
+  font-size: 12px;
+  color: #44546a;
+  line-height: 1.45;
+}
+.correos__pie-sig img {
+  max-width: 92px;
+  max-height: 36px;
+  object-fit: contain;
+  display: block;
+}
+.correos__pie-baja {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #8896a8;
+}
+
+.correos__banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .correos__mail { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 13px; }
 .correos__mail small { color: var(--text-muted); }
 .correos__mail pre { white-space: pre-wrap; font: inherit; }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Copy, KeyRound, Mail, PlugZap, Send, ShieldCheck, Trash2, Unplug, Upload, UserPlus, Users } from 'lucide-react';
 import { api, type AjustesApi, type AuthUserApi, type ModoEnvio, type ProveedorCorreo } from '../../infrastructure/apollo/api';
 import { BentoItem } from '../../ui/layouts/BentoGrid';
-import { Aviso, Boton, Card, Etiqueta, PasswordField, Select, TextField, useToast } from '../../ui/widgets';
+import { Aviso, Ayuda, Boton, Card, Etiqueta, PasswordField, Select, TextField, useToast } from '../../ui/widgets';
 import type { VistaProps } from './registro';
 import './ConfiguracionVista.css';
 
@@ -261,7 +261,15 @@ export function ConfiguracionVista({ subId }: VistaProps) {
       <>
         {error && <BentoItem size="bar"><Aviso tipo="alerta">{error}</Aviso></BentoItem>}
         <BentoItem size="lg">
-          <Card titulo="Modo de envío y límites">
+          <Card
+            titulo="Modo de envío y límites"
+            derecha={
+              <Ayuda
+                titulo="Modos y límites"
+                texto="Empieza en Simulado o Prueba para revisar el diseño sin riesgo. Cuando todo se vea bien, cambia a Real. El límite diario y la pausa protegen la reputación de tu correo."
+              />
+            }
+          >
             <form className="cfg__grid" onSubmit={guardarEnvioYFirma}>
               <label className="w-field">
                 <span className="w-label">Modo de envío</span>
@@ -290,7 +298,15 @@ export function ConfiguracionVista({ subId }: VistaProps) {
         </BentoItem>
 
         <BentoItem size="lg">
-          <Card titulo="Firma y logo de los correos">
+          <Card
+            titulo="Firma y logo de los correos"
+            derecha={
+              <Ayuda
+                titulo="Pie de correo automático"
+                texto="Estos datos y tu logo (PNG o JPG) se insertan automáticamente al final de todos los correos de tus campañas."
+              />
+            }
+          >
             <form className="cfg__grid" onSubmit={guardarEnvioYFirma}>
               <div className="cfg__cols2">
                 <TextField label="Nombre en firma" value={senderName} onChange={e => setSenderName(e.target.value)} placeholder="Ej. Martín Cortés" />
@@ -404,9 +420,17 @@ export function ConfiguracionVista({ subId }: VistaProps) {
       <BentoItem size="huge">
         <Card
           titulo="Proveedor de correo"
-          derecha={conectada && (
-            <Boton variante="borde" onClick={desconectar}><Unplug size={15} /> Desconectar</Boton>
-          )}
+          derecha={
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <Ayuda
+                titulo="¿Cuál proveedor elegir?"
+                texto="Usa Outlook / Microsoft 365 para correos corporativos (conexión oficial con Microsoft). Usa Gmail si prefieres enviar con una cuenta Google usando contraseña de aplicación."
+              />
+              {conectada && (
+                <Boton variante="borde" onClick={desconectar}><Unplug size={15} /> Desconectar</Boton>
+              )}
+            </span>
+          }
         >
           <div className="cfg__grid">
             <div className="cfg__proveedores">

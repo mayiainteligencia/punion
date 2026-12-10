@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Eye, Pencil, Plus, Send, Trash2 } from 'lucide-react';
+import { Eye, Pencil, Plus, Send, Settings, Trash2 } from 'lucide-react';
 import { api, type AjustesApi, type CampanaApi, type DestinatarioApi, type EnvioApi, type PlantillaApi, type PlantillaIn, type ProspectoApi, type VistaPreviaApi } from '../../infrastructure/apollo/api';
 import { BentoItem } from '../../ui/layouts/BentoGrid';
-import { Aviso, Boton, Card, DataTable, Etiqueta, Modal, Select, useToast } from '../../ui/widgets';
-import { TextField } from '../../ui/widgets';
+import { Aviso, Ayuda, Boton, Card, DataTable, Etiqueta, Modal, Select, TextField, useToast } from '../../ui/widgets';
 import { Confirmar } from './Confirmar';
 import type { VistaProps } from './registro';
 import './CorreosVista.css';
 
 const TIPO = { primer_contacto: 'Primer contacto', seguimiento: 'Seguimiento' } as const;
 const VACIA: PlantillaIn = { name: '', kind: 'primer_contacto', subject: '', body: '' };
+const VARS = ['{nombre}', '{empresa}', '{cargo}'] as const;
 const fila = { display: 'flex', gap: 8, justifyContent: 'flex-end' } as const;
 
-export function CorreosVista({ subId }: VistaProps) {
+export function CorreosVista({ subId, onNavegar }: VistaProps) {
   const toast = useToast();
   const [plantillas, setPlantillas] = useState<PlantillaApi[]>([]);
   const [campanas, setCampanas] = useState<CampanaApi[]>([]);
@@ -99,18 +99,90 @@ export function CorreosVista({ subId }: VistaProps) {
     try { setPrevia({ id: c.id, nombre: c.name, items: await api.vistaPrevia(c.id) }); setErrModal(''); } catch (e) { setError(e instanceof Error ? e.message : 'Error'); }
   };
 
+  const insertarVariable = (v: string) => {
+    if (!editando) return;
+    setEditando({ ...editando, datos: { ...editando.datos, body: `${editando.datos.body}${editando.datos.body && !editando.datos.body.endsWith(' ') ? ' ' : ''}${v}` } });
+  };
+
+  const datosFirma = [ajustes?.sender_title, ajustes?.sender_phone].filter(Boolean).join(' · ');
+
   const modalPlantilla = editando && (
     <Modal titulo={editando.id ? 'Editar plantilla' : 'Nueva plantilla'} onCerrar={() => { setEditando(null); setErrModal(''); }}>
-      <TextField label="Nombre" value={editando.datos.name} onChange={e => setEditando({ ...editando, datos: { ...editando.datos, name: e.target.value } })} />
-      <Select value={editando.datos.kind} onChange={e => setEditando({ ...editando, datos: { ...editando.datos, kind: e.target.value as PlantillaIn['kind'] } })}>
-        <option value="primer_contacto">Primer contacto</option><option value="seguimiento">Seguimiento</option>
-      </Select>
-      <TextField label="Asunto (admite {nombre} {empresa} {cargo})" value={editando.datos.subject} onChange={e => setEditando({ ...editando, datos: { ...editando.datos, subject: e.target.value } })} />
-      <label className="w-field"><span className="w-label">Cuerpo</span>
-        <textarea className="correos__area" rows={7} value={editando.datos.body} onChange={e => setEditando({ ...editando, datos: { ...editando.datos, body: e.target.value } })} />
+      <label className="w-field">
+        <span className="correos__lbl">
+          Nombre interno
+          <Ayuda titulo="Nombre de la plantilla" texto="Solo lo ves tú para identificarla al crear campañas (ej. «Intro Constructoras»)." />
+        </span>
+        <span className="w-input-wrap">
+          <input className="w-input" value={editando.datos.name} placeholder="Ej. Primer contacto · Dirección" onChange={e => setEditando({ ...editando, datos: { ...editando.datos, name: e.target.value } })} />
+        </span>
       </label>
+
+      <label className="w-field">
+        <span className="correos__lbl">
+          Tipo de correo
+          <Ayuda titulo="Tipo de plantilla" texto="Primer contacto: primer acercamiento al prospecto. Seguimiento: recordatorio para quienes aún no responden." />
+        </span>
+        <Select value={editando.datos.kind} onChange={e => setEditando({ ...editando, datos: { ...editando.datos, kind: e.target.value as PlantillaIn['kind'] } })}>
+          <option value="primer_contacto">Primer contacto</option>
+          <option value="seguimiento">Seguimiento</option>
+        </Select>
+      </label>
+
+      <label className="w-field">
+        <span className="correos__lbl">
+          Asunto del correo
+          <Ayuda titulo="Asunto personalizable" texto="Es el título que verá el cliente en su bandeja. Puedes usar {nombre}, {empresa} o {cargo} y se reemplazan automáticamente con los datos de cada contacto." />
+        </span>
+        <span className="w-input-wrap">
+          <input className="w-input" value={editando.datos.subject} placeholder="Ej. Hola {nombre}, solución para {empresa}" onChange={e => setEditando({ ...editando, datos: { ...editando.datos, subject: e.target.value } })} />
+        </span>
+      </label>
+
+      <label className="w-field">
+        <span className="correos__lbl">
+          Cuerpo del mensaje
+          <Ayuda titulo="Cuerpo del correo" texto="Escribe aquí el mensaje principal. Usa los botones de abajo para insertar el nombre, empresa o cargo de cada prospecto. No necesitas escribir tu firma aquí: se agrega automáticamente al final." />
+        </span>
+        <textarea
+          className="correos__area"
+          placeholder={'Hola {nombre},\n\nTe escribo respecto a {empresa}…'}
+          value={editando.datos.body}
+          onChange={e => setEditando({ ...editando, datos: { ...editando.datos, body: e.target.value } })}
+        />
+        <div className="correos__vars">
+          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Insertar variable:</span>
+          {VARS.map(v => (
+            <button key={v} type="button" className="correos__var" onClick={() => insertarVariable(v)}>+ {v}</button>
+          ))}
+        </div>
+      </label>
+
+      <div className="correos__pie">
+        <div className="correos__pie-head">
+          <span className="correos__lbl">
+            Pie de correo automático (logo y firma)
+            <Ayuda titulo="Firma e imagen base" texto="Al enviar cada correo se añade automáticamente tu logo, tu firma (nombre, cargo, teléfono, web) y el aviso de baja. Puedes cambiarlos en Configuración → Envío y firma." />
+          </span>
+          <Boton type="button" variante="borde" onClick={() => { setEditando(null); onNavegar('configuracion:envio'); }}>
+            <Settings size={13} /> Editar firma y logo
+          </Boton>
+        </div>
+        <div className="correos__pie-box">
+          <div className="correos__pie-sig">
+            {ajustes?.has_logo && <img src="/api/assets/logo.png" alt="Logo" />}
+            <div>
+              {ajustes?.sender_name ? <b style={{ color: '#0A1F44', display: 'block' }}>{ajustes.sender_name}</b> : <span style={{ color: '#8896a8' }}>Sin nombre en firma todavía</span>}
+              {datosFirma && <div>{datosFirma}</div>}
+              <div>Power Union{ajustes?.company_url ? ` · ${ajustes.company_url.replace(/^https?:\/\//, '')}` : ''}</div>
+            </div>
+          </div>
+          <div className="correos__pie-baja">Si no deseas recibir más correos, responde BAJA.</div>
+        </div>
+      </div>
+
       {errModal && <Aviso tipo="alerta">{errModal}</Aviso>}
-      <div style={fila}><Boton variante="borde" onClick={() => setEditando(null)}>Cancelar</Boton><Boton onClick={guardarPlantilla}>Guardar</Boton></div>
+      <div style={fila}><Boton variante="borde" onClick={() => setEditando(null)}>Cancelar</Boton><Boton onClick={guardarPlantilla}>Guardar plantilla</Boton></div>
     </Modal>
   );
 
@@ -141,14 +213,34 @@ export function CorreosVista({ subId }: VistaProps) {
       {modalBorrar}
       {nueva && (
         <Modal titulo="Nueva campaña (borrador)" onCerrar={() => { setNueva(null); setErrModal(''); }}>
-          <TextField label="Nombre de la campaña" value={nueva.name} onChange={e => setNueva({ ...nueva, name: e.target.value })} />
-          <Select value={nueva.template_id} onChange={e => setNueva({ ...nueva, template_id: e.target.value })}>
-            <option value="">Plantilla…</option>{plantillas.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </Select>
-          <Select value={nueva.archivo} onChange={e => setNueva({ ...nueva, archivo: e.target.value })}>
-            <option value="">Prospectos enviables de…</option>
-            {Object.entries(enviablesPorArchivo).map(([f, ids]) => <option key={f} value={f}>{f} ({ids.length})</option>)}
-          </Select>
+          <label className="w-field">
+            <span className="correos__lbl">
+              Nombre de la campaña
+              <Ayuda titulo="Nombre de campaña" texto="Se crea primero en borrador para que puedas revisar la vista previa antes de enviar cualquier correo." />
+            </span>
+            <span className="w-input-wrap">
+              <input className="w-input" value={nueva.name} placeholder="Ej. Constructoras CDMX · Abril" onChange={e => setNueva({ ...nueva, name: e.target.value })} />
+            </span>
+          </label>
+          <label className="w-field">
+            <span className="correos__lbl">
+              Plantilla a usar
+              <Ayuda titulo="Plantilla" texto="Elige el mensaje que se enviará a cada contacto de esta campaña." />
+            </span>
+            <Select value={nueva.template_id} onChange={e => setNueva({ ...nueva, template_id: e.target.value })}>
+              <option value="">Selecciona una plantilla…</option>{plantillas.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </Select>
+          </label>
+          <label className="w-field">
+            <span className="correos__lbl">
+              Archivo de prospectos
+              <Ayuda titulo="Prospectos enviables" texto="Solo incluye contactos con correo verificado que aún no han sido contactados ni descartados." />
+            </span>
+            <Select value={nueva.archivo} onChange={e => setNueva({ ...nueva, archivo: e.target.value })}>
+              <option value="">Selecciona un archivo importado…</option>
+              {Object.entries(enviablesPorArchivo).map(([f, ids]) => <option key={f} value={f}>{f} ({ids.length} enviables)</option>)}
+            </Select>
+          </label>
           {errModal && <Aviso tipo="alerta">{errModal}</Aviso>}
           <div style={fila}><Boton variante="borde" onClick={() => setNueva(null)}>Cancelar</Boton><Boton onClick={crearCampana}>Crear borrador</Boton></div>
         </Modal>
@@ -196,7 +288,26 @@ export function CorreosVista({ subId }: VistaProps) {
         </Modal>
       )}
       {error && <BentoItem size="bar"><Aviso tipo="alerta">{error}</Aviso></BentoItem>}
-      {ajustes && ajustes.mode !== 'real' && <BentoItem size="bar"><Aviso tipo="alerta">{ajustes.mode === 'simulado' ? 'Modo simulado (DRY_RUN): ningún correo sale de verdad.' : `Modo prueba: todo se envía a ${ajustes.test_recipient}.`}</Aviso></BentoItem>}
+      {ajustes && ajustes.mode !== 'real' && (
+        <BentoItem size="bar">
+          <Aviso tipo="alerta">
+            <div className="correos__banner">
+              <span>
+                {ajustes.mode === 'simulado'
+                  ? 'Modo simulado activo: ningún correo sale de verdad (ideal para probar sin riesgo).'
+                  : `Modo prueba activo: los correos se envían solo a ${ajustes.test_recipient} (máx. 3).`}
+                <Ayuda
+                  titulo="¿Qué son los modos de envío?"
+                  texto="Simulado: no sale ningún correo. Prueba: manda hasta 3 correos a tu dirección de prueba para revisar diseño. Real: envía a los prospectos desde tu Outlook o Gmail conectado."
+                />
+              </span>
+              <Boton variante="borde" onClick={() => onNavegar('configuracion:envio')}>
+                <Settings size={13} /> Cambiar modo
+              </Boton>
+            </div>
+          </Aviso>
+        </BentoItem>
+      )}
       <BentoItem size="huge">
         <Card titulo="Campañas" derecha={<Boton disabled={!plantillas.length} onClick={() => setNueva({ name: '', template_id: '', archivo: '' })}><Plus size={14} /> Nueva</Boton>} flush>
           <DataTable keyOf={c => String(c.id)} vacio={plantillas.length ? 'Aún no creas campañas.' : 'Crea primero una plantilla.'} filas={campanas} columnas={[
