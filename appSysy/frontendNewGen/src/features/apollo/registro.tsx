@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { ConfiguracionVista } from './ConfiguracionVista';
 import { CorreosVista } from './CorreosVista';
 import { ProspeccionVista } from './ProspeccionVista';
 import { ProyectosVista } from './ProyectosVista';
@@ -12,4 +13,5 @@ export interface VistaProps { subId: string; onNavegar: (destino: string) => voi
 export const VISTAS: Record<string, ComponentType<VistaProps>> = {
   resumen: ResumenVista, prospeccion: ProspeccionVista, correos: CorreosVista,
   seguimiento: SeguimientoVista, proyectos: ProyectosVista, reportes: ReportesVista,
+  configuracion: ConfiguracionVista,
 };

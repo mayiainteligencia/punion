@@ -20,9 +20,10 @@ def _out(d: dict) -> ActivityOut:
 @router.post('/sync', response_model=SyncOut)
 def sincronizar(request: Request):
     c = request.app.state.c
+    mailer = c.get_mailer()
     try:
-        c.mailer.check()
-        return asdict(sync_inbox(mailer=c.mailer, prospects=c.prospects, events=c.events))
+        mailer.check()
+        return asdict(sync_inbox(mailer=mailer, prospects=c.prospects, events=c.events))
     except MailerError as e:
         raise HTTPException(400, str(e))
 

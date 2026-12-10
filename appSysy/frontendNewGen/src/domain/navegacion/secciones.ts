@@ -1,7 +1,7 @@
 import { norm } from '../comun/texto';
 
 export interface SubSeccion { id: string; titulo: string }
-export type IconoSeccion = 'inicio' | 'importar' | 'correos' | 'seguimiento' | 'proyectos' | 'reportes';
+export type IconoSeccion = 'inicio' | 'importar' | 'correos' | 'seguimiento' | 'proyectos' | 'reportes' | 'configuracion';
 export interface Seccion { id: string; titulo: string; alias: string[]; icono: IconoSeccion; subsecciones: SubSeccion[] }
 /** Cualquier lugar al que se puede navegar: una sección ('correos') o una subsección ('correos:plantillas'). */
 export interface Destino { id: string; titulo: string; alias: string[] }
@@ -19,6 +19,8 @@ export const SECCIONES: Seccion[] = [
   { id: 'proyectos', titulo: 'Proyectos', alias: ['cotizacion', 'cobranza', 'pipeline', 'cobro'], icono: 'proyectos',
     subsecciones: [sub('pipeline', 'Pipeline'), sub('cotizaciones', 'Cotizaciones'), sub('cobranza', 'Cobranza')] },
   { id: 'reportes', titulo: 'Reportes', alias: ['descargar', 'exportar', 'excel'], icono: 'reportes', subsecciones: [] },
+  { id: 'configuracion', titulo: 'Configuración', alias: ['ajustes', 'outlook', 'gmail', 'correo', 'smtp', 'firma', 'clave', 'password'], icono: 'configuracion',
+    subsecciones: [sub('correo', 'Cuenta de correo'), sub('envio', 'Envío y firma'), sub('seguridad', 'Seguridad')] },
 ];
 
 /** Secciones + subsecciones aplanadas, para el buscador. */

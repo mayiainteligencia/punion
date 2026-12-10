@@ -17,8 +17,13 @@ const destinos = destinosDe(SECCIONES);
 /** Contenedor único (sin roles): cabecera, sidebar, pestañas de subsección y rejilla bento. */
 export function Shell({ sesion, onSalir }: Props) {
   const { tema, alternar } = useTema();
-  const [seccionId, setSeccionId] = useState(SECCIONES[0].id);
-  const [subId, setSubId] = useState(SECCIONES[0].subsecciones[0]?.id ?? '');
+  const inicial = (() => {
+    const p = new URLSearchParams(window.location.search).get('seccion');
+    const sec = SECCIONES.find(s => s.id === p) ?? SECCIONES[0];
+    return { sec: sec.id, sub: sec.subsecciones[0]?.id ?? '' };
+  })();
+  const [seccionId, setSeccionId] = useState(inicial.sec);
+  const [subId, setSubId] = useState(inicial.sub);
   const [confirmarSalir, setConfirmarSalir] = useState(false);
   const seccion = SECCIONES.find(s => s.id === seccionId) ?? SECCIONES[0];
   const Vista = VISTAS[seccion.id];

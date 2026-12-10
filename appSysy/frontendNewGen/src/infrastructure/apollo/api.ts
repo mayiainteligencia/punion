@@ -19,7 +19,20 @@ export interface CampanaApi { id: number; name: string; template_id: number; sta
 export interface VistaPreviaApi { prospect_id: number; to: string; subject: string; body: string; html: string }
 
 export type ModoEnvio = 'simulado' | 'prueba' | 'real';
-export interface AjustesApi { mode: ModoEnvio; test_recipient: string; per_day: number; delay_seconds: number }
+export type ProveedorCorreo = 'none' | 'outlook_graph' | 'gmail_smtp' | 'smtp';
+export interface AjustesApi {
+  mode: ModoEnvio; test_recipient: string; per_day: number; delay_seconds: number; sync_minutes: number;
+  sender_name: string; sender_title: string; sender_phone: string; company_url: string; has_logo: boolean;
+  mail_provider: ProveedorCorreo; smtp_user: string; has_smtp_password: boolean; smtp_host: string; smtp_port: number; imap_host: string;
+  azure_tenant_id: string; azure_client_id: string; has_azure_secret: boolean;
+  microsoft_connected: boolean; microsoft_account: string; active_account: string;
+}
+export interface AjustesUpdateIn {
+  mode?: ModoEnvio; test_recipient?: string; per_day?: number; delay_seconds?: number; sync_minutes?: number;
+  sender_name?: string; sender_title?: string; sender_phone?: string; company_url?: string;
+  mail_provider?: ProveedorCorreo; smtp_user?: string; smtp_password?: string; smtp_host?: string; smtp_port?: number; imap_host?: string;
+  azure_tenant_id?: string; azure_client_id?: string; azure_client_secret?: string;
+}
 export interface DestinatarioApi { prospect_id: number; name: string; email: string; company: string; catch_all: boolean }
 export interface EnvioApi { mode: ModoEnvio; started: boolean; sent: number; remaining: number; stopped: string; preview: { to: string; subject: string }[] }
 
@@ -35,17 +48,51 @@ export interface ResumenApi {
 }
 export type ReporteSlug = 'respondieron' | 'sin-respuesta' | 'completo';
 
+export interface AuthUserApi { email: string; name: string }
+export interface AuthStatusApi { configured: boolean; authenticated: boolean; user: AuthUserApi | null }
+
+let onUnauthorized: (() => void) | null = null;
+export const setOnUnauthorized = (fn: (() => void) | null) => { onUnauthorized = fn; };
+
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`/api${url}`, init).catch(() => { throw new Error('No hay conexión con el servidor. ¿Está corriendo el backend?'); });
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? `Error ${r.status}`);
+  const r = await fetch(`/api${url}`, { credentials: 'same-origin', ...init }).catch(() => {
+    throw new Error('No hay conexión con el servidor. ¿Está corriendo el backend?');
+  });
+  if (r.status === 401 && !url.startsWith('/auth/')) {
+    onUnauthorized?.();
+  }
+  if (!r.ok) {
+    const body = await r.json().catch(() => null);
+    if (r.status >= 500 && !body?.detail) {
+      throw new Error('No hay conexión con el backend en el puerto 8000. Verifica que uvicorn esté corriendo.');
+    }
+    throw new Error(body?.detail ?? `Error ${r.status}`);
+  }
   return r.json();
 }
 
 const del = (url: string) => req<{ deleted: number }>(url, { method: 'DELETE' });
 
 export const api = {
+  // auth
+  authStatus: () => req<AuthStatusApi>('/auth/status'),
+  authSetup: (body: { name: string; email: string; password: string }) => req<AuthUserApi>('/auth/setup', json('POST', body)),
+  authLogin: (body: { email: string; password: string }) => req<AuthUserApi>('/auth/login', json('POST', body)),
+  authLogout: () => req<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  cambiarPassword: (current_password: string, new_password: string) => req<{ ok: boolean }>('/auth/password', json('POST', { current_password, new_password })),
+
+  // ajustes y correo
+  ajustes: () => req<AjustesApi>('/settings'),
+  guardarAjustes: (body: AjustesUpdateIn) => req<AjustesApi>('/settings', json('PUT', body)),
+  subirLogo: (f: File) => { const fd = new FormData(); fd.append('file', f); return req<{ ok: boolean }>('/settings/logo', { method: 'POST', body: fd }); },
+  quitarLogo: () => req<{ ok: boolean }>('/settings/logo', { method: 'DELETE' }),
+  probarCorreo: (to = '') => req<{ ok: boolean; detail: string }>('/mail/test', json('POST', { to })),
+  desconectarCorreo: () => req<AjustesApi>('/mail/disconnect', { method: 'POST' }),
+  iniciarMicrosoft: (redirect_uri: string) => req<{ auth_uri: string }>('/mail/microsoft/start', json('POST', { redirect_uri })),
+
+  // prospección, campañas y seguimiento
   eliminarPlantilla: (id: number) => del(`/templates/${id}`),
   eliminarCampana: (id: number) => del(`/campaigns/${id}`),
   eliminarProspecto: (id: number, force = false) => del(`/prospects/${id}${force ? '?force=true' : ''}`),
@@ -58,7 +105,6 @@ export const api = {
   respuestas: () => req<ActividadApi[]>('/tracking/replies'),
   actividad: () => req<ActividadApi[]>('/tracking/activity'),
   marcarTono: (id: number, tone: Tono) => req<ActividadApi>(`/tracking/replies/${id}`, { ...json('PATCH', { tone }) }),
-  ajustes: () => req<AjustesApi>('/settings'),
   destinatarios: (id: number) => req<DestinatarioApi[]>(`/campaigns/${id}/recipients`),
   enviar: (id: number) => req<EnvioApi>(`/campaigns/${id}/send`, json('POST', { confirm: true })),
   plantillas: () => req<PlantillaApi[]>('/templates'),

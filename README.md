@@ -1,9 +1,8 @@
 # Power Union · Prospección Apollo
 
-Lee exportaciones de contactos de Apollo (CSV/XLSX), envía campañas de correo y da seguimiento
-a respuestas, rebotes y bajas.
+Lee exportaciones de contactos de Apollo (CSV/XLSX), envía campañas de correo (por **Outlook / Microsoft 365** o **Gmail / SMTP**) y da seguimiento a respuestas, rebotes y bajas.
 
-- `backend/` — API FastAPI + SQLite (importar, plantillas, campañas, envío SMTP/Graph, sync de inbox, reportes .xlsx).
+- `backend/` — API FastAPI + SQLite (acceso único con contraseña, configuración cifrada en BD, importar, plantillas, campañas, envío Outlook Graph / SMTP, sync de inbox, reportes `.xlsx`).
 - `appSysy/frontendNewGen/` — interfaz React + Vite.
 - `dataEx/` — archivos de ejemplo de Apollo para probar.
 
@@ -14,7 +13,6 @@ a respuestas, rebotes y bajas.
 cd backend
 python3 -m venv .venv && source .venv/bin/activate   # solo la primera vez
 pip install -r requirements.txt                      # solo la primera vez
-cp .env.example .env                                 # solo la primera vez; revisa DRY_RUN / TEST_RECIPIENT
 uvicorn app.main:app --port 8000
 
 # 2) Frontend (puerto 5173) — el proxy manda /api/* al backend
@@ -25,15 +23,24 @@ npm run dev
 
 Abre http://localhost:5173
 
-## Modos de envío (`backend/.env`)
-| Modo | Configuración | Qué pasa |
-|---|---|---|
-| simulado | `DRY_RUN=true` | No sale ningún correo |
-| prueba | `DRY_RUN=false` + `TEST_RECIPIENT=tu@correo` | Todo va a tu correo (máx. 3) |
-| real | `DRY_RUN=false` y `TEST_RECIPIENT` vacío | Se envía a los prospectos |
+## Primer uso
+1. La primera vez la app te pedirá crear la **cuenta única de administrador** (nombre, correo y contraseña).
+2. Entra a **Configuración → Cuenta de correo** para elegir:
+   - **Outlook / Microsoft 365:** pega el `Tenant ID` y `Client ID` (y `Client Secret` si aplica) de Microsoft Entra ID y haz clic en **Conectar con Microsoft**.
+   - **Gmail:** ingresa tu correo y una contraseña de aplicación de Google.
+   - **Otro SMTP / IMAP:** configura tu servidor SMTP/IMAP.
+3. Usa **Probar conexión** y ajusta el modo de envío (**Simulado / Prueba / Real**), límites, firma y logo en **Configuración → Envío y firma**.
+
+## Si se olvida la contraseña de administrador
+Desde la computadora donde corre el backend:
+```bash
+cd backend
+.venv/bin/python -m app.infrastructure.reset_admin
+```
+Al recargar el navegador podrás crear una nueva contraseña.
 
 ## Tests
 ```bash
 cd backend && .venv/bin/python -m pytest -q
-cd appSysy/frontendNewGen && npm test
+cd appSysy/frontendNewGen && npm run build
 ```

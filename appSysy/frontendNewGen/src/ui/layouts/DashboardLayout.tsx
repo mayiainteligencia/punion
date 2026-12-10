@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { Menu, X, LayoutDashboard, FileUp, Mail, MessagesSquare, Briefcase, FileDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Menu, X, LayoutDashboard, FileUp, Mail, MessagesSquare, Briefcase, FileDown, Settings, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import logo from '../../../assets/punionLogo.avif';
 import { IconButton, Panel } from '../widgets';
 import './DashboardLayout.css';
 
-const ICONOS = { inicio: LayoutDashboard, importar: FileUp, correos: Mail, seguimiento: MessagesSquare, proyectos: Briefcase, reportes: FileDown };
+const ICONOS = { inicio: LayoutDashboard, importar: FileUp, correos: Mail, seguimiento: MessagesSquare, proyectos: Briefcase, reportes: FileDown, configuracion: Settings };
 
 export interface ItemMenu { id: string; titulo: string; icono: keyof typeof ICONOS }
 

@@ -31,7 +31,7 @@ def listar(request: Request):
 @router.get('/{id}/preview', response_model=list[PreviewOut])
 def vista_previa(request: Request, id: int, limit: int = 5):
     c = request.app.state.c
-    r = preview_campaign(id, limit, c.templates, c.prospects, c.campaigns, c.signature)
+    r = preview_campaign(id, limit, c.templates, c.prospects, c.campaigns, c.signature())
     if r is None: raise HTTPException(404, 'Campaña no encontrada')
     return [PreviewOut(prospect_id=p.id, to=p.email or '', subject=s, body=b, html=h.replace('cid:logo', '/api/assets/logo.png')) for p, s, b, h in r]
 
@@ -49,20 +49,23 @@ def destinatarios(request: Request, id: int):
 def enviar(request: Request, id: int, body: SendIn, tasks: BackgroundTasks):
     """Real: arranca en segundo plano (respeta límite diario y pausa). Simulado/prueba: síncrono, sin tocar estados."""
     c = request.app.state.c
+    cfg = c.config()
+    mailer = c.get_mailer()
+    persist = cfg.mode == 'real'
     try:
-        check_sendable(id, body.confirm, c.campaigns, c.mailer)
+        check_sendable(id, body.confirm, c.campaigns, mailer)
     except SendError as e:
         raise HTTPException(400, str(e))
-    kw = dict(templates=c.templates, prospects=c.prospects, campaigns=c.campaigns, events=c.events, mailer=c.mailer, persist=c.persist, signature=c.signature)
-    if not c.persist:
-        r = send_campaign(id, per_day=min(3, c.per_day) if c.mode == 'prueba' else c.per_day, delay=0, **kw)  # prueba: tope de 3 · simulado: respeta el límite diario real
-        return SendOut(mode=c.mode, started=False, sent=r.sent, remaining=r.remaining, stopped=r.stopped, preview=[SentItem(to=t, subject=s) for t, s in r.preview])
+    kw = dict(templates=c.templates, prospects=c.prospects, campaigns=c.campaigns, events=c.events, mailer=mailer, persist=persist, signature=c.signature())
+    if not persist:
+        r = send_campaign(id, per_day=min(3, cfg.per_day) if cfg.mode == 'prueba' else cfg.per_day, delay=0, **kw)  # prueba: tope de 3 · simulado: respeta el límite diario real
+        return SendOut(mode=cfg.mode, started=False, sent=r.sent, remaining=r.remaining, stopped=r.stopped, preview=[SentItem(to=t, subject=s) for t, s in r.preview])
     if id in c.sending:
         raise HTTPException(409, 'Esta campaña ya se está enviando')
     c.sending.add(id)
 
     def correr():
-        try: send_campaign(id, per_day=c.per_day, delay=c.delay, **kw)
+        try: send_campaign(id, per_day=cfg.per_day, delay=cfg.delay_seconds, **kw)
         finally: c.sending.discard(id)
 
     tasks.add_task(correr)
@@ -73,11 +76,13 @@ def enviar(request: Request, id: int, body: SendIn, tasks: BackgroundTasks):
 def enviar_prueba(request: Request, id: int, body: TestSendIn):
     """Te manda a ti el primer correo de la campaña, con su diseño real. No toca estados."""
     c = request.app.state.c
+    cfg = c.config()
+    mailer = c.get_mailer()
     try:
-        asunto = send_test(id, body.to, templates=c.templates, prospects=c.prospects, campaigns=c.campaigns, mailer=c.mailer, signature=c.signature)
+        asunto = send_test(id, body.to, templates=c.templates, prospects=c.prospects, campaigns=c.campaigns, mailer=mailer, signature=c.signature())
     except SendError as e:
         raise HTTPException(400, str(e))
-    return {'mode': c.mode, 'subject': asunto, 'to': body.to.strip() if c.mode != 'prueba' else c.test_recipient}
+    return {'mode': cfg.mode, 'subject': asunto, 'to': body.to.strip() if cfg.mode != 'prueba' else cfg.test_recipient}
 
 
 @router.delete('/{id}')

@@ -115,11 +115,88 @@ class RecipientOut(BaseModel):
     catch_all: bool
 
 
+MailProvider = Literal['none', 'outlook_graph', 'gmail_smtp', 'smtp']
+
+
 class SettingsOut(BaseModel):
     mode: Literal['simulado', 'prueba', 'real']
     test_recipient: str
     per_day: int
     delay_seconds: float
+    sync_minutes: float = 10.0
+    sender_name: str = ''
+    sender_title: str = ''
+    sender_phone: str = ''
+    company_url: str = ''
+    has_logo: bool = False
+    mail_provider: MailProvider = 'none'
+    smtp_user: str = ''
+    has_smtp_password: bool = False
+    smtp_host: str = 'smtp.gmail.com'
+    smtp_port: int = 587
+    imap_host: str = 'imap.gmail.com'
+    azure_tenant_id: str = ''
+    azure_client_id: str = ''
+    has_azure_secret: bool = False
+    microsoft_connected: bool = False
+    microsoft_account: str = ''
+    active_account: str = ''
+
+
+class SettingsUpdateIn(BaseModel):
+    mode: Literal['simulado', 'prueba', 'real'] | None = None
+    test_recipient: str | None = None
+    per_day: int | None = None
+    delay_seconds: float | None = None
+    sync_minutes: float | None = None
+    sender_name: str | None = None
+    sender_title: str | None = None
+    sender_phone: str | None = None
+    company_url: str | None = None
+    mail_provider: MailProvider | None = None
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int | None = None
+    imap_host: str | None = None
+    azure_tenant_id: str | None = None
+    azure_client_id: str | None = None
+    azure_client_secret: str | None = None
+
+
+class MailTestIn(BaseModel):
+    to: str = ''
+
+
+class MicrosoftStartIn(BaseModel):
+    redirect_uri: str = ''
+
+
+class AuthUserOut(BaseModel):
+    email: str
+    name: str
+
+
+class AuthStatusOut(BaseModel):
+    configured: bool
+    authenticated: bool
+    user: AuthUserOut | None = None
+
+
+class SetupIn(BaseModel):
+    name: str
+    email: str
+    password: str
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str
+    new_password: str
 
 
 class ActivityOut(BaseModel):
