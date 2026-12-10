@@ -1,0 +1,217 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Eye, Pencil, Plus, Send, Trash2 } from 'lucide-react';
+import { api, type AjustesApi, type CampanaApi, type DestinatarioApi, type EnvioApi, type PlantillaApi, type PlantillaIn, type ProspectoApi, type VistaPreviaApi } from '../../infrastructure/apollo/api';
+import { BentoItem } from '../../ui/layouts/BentoGrid';
+import { Aviso, Boton, Card, DataTable, Etiqueta, Modal, Select, useToast } from '../../ui/widgets';
+import { TextField } from '../../ui/widgets';
+import { Confirmar } from './Confirmar';
+import type { VistaProps } from './registro';
+import './CorreosVista.css';
+
+const TIPO = { primer_contacto: 'Primer contacto', seguimiento: 'Seguimiento' } as const;
+const VACIA: PlantillaIn = { name: '', kind: 'primer_contacto', subject: '', body: '' };
+const fila = { display: 'flex', gap: 8, justifyContent: 'flex-end' } as const;
+
+export function CorreosVista({ subId }: VistaProps) {
+  const toast = useToast();
+  const [plantillas, setPlantillas] = useState<PlantillaApi[]>([]);
+  const [campanas, setCampanas] = useState<CampanaApi[]>([]);
+  const [prospectos, setProspectos] = useState<ProspectoApi[]>([]);
+  const [error, setError] = useState('');
+  const [editando, setEditando] = useState<{ id?: number; datos: PlantillaIn } | null>(null);
+  const [nueva, setNueva] = useState<{ name: string; template_id: string; archivo: string } | null>(null);
+  const [previa, setPrevia] = useState<{ id: number; nombre: string; items: VistaPreviaApi[] } | null>(null);
+  const [errModal, setErrModal] = useState('');
+  const [ajustes, setAjustes] = useState<AjustesApi | null>(null);
+  const [aEnviar, setAEnviar] = useState<{ c: CampanaApi; dest: DestinatarioApi[] } | null>(null);
+  const [paraPrueba, setParaPrueba] = useState('');
+  const [borrar, setBorrar] = useState<{ tipo: 'plantilla' | 'campana'; id: number; nombre: string } | null>(null);
+  const [resultado, setResultado] = useState<EnvioApi | null>(null);
+
+  const cargar = useCallback(() => {
+    Promise.all([api.plantillas(), api.campanas(), api.prospectos()])
+      .then(([t, c, p]) => { setPlantillas(t); setCampanas(c); setProspectos(p); setError(''); })
+      .catch(e => setError(e.message));
+    api.ajustes().then(setAjustes).catch(() => {});
+  }, []);
+  useEffect(cargar, [cargar]);
+  // mientras haya una campaña enviándose, refresca el avance
+  const enviando = campanas.some(c => c.status === 'enviando');
+  useEffect(() => { if (!enviando) return; const t = setInterval(cargar, 4000); return () => clearInterval(t); }, [enviando, cargar]);
+
+  const pedirEnvio = async (c: CampanaApi) => {
+    try { setAEnviar({ c, dest: await api.destinatarios(c.id) }); setResultado(null); setErrModal(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Error'); }
+  };
+  const confirmarEnvio = async () => {
+    if (!aEnviar) return;
+    try {
+      const r = await api.enviar(aEnviar.c.id);
+      setResultado(r); cargar();
+      toast({ titulo: r.mode === 'real' ? 'Envío iniciado' : 'Prueba completada', msg: r.mode === 'real' ? 'Corre en segundo plano' : `${r.sent} correos ${r.mode === 'simulado' ? 'simulados' : 'enviados a tu dirección de prueba'}` });
+    } catch (e) { setErrModal(e instanceof Error ? e.message : 'No se pudo enviar'); }
+  };
+
+  const enviablesPorArchivo = prospectos.filter(p => p.status === 'nuevo').reduce<Record<string, number[]>>((m, p) => { (m[p.source_file] ??= []).push(p.id); return m; }, {});
+
+  const guardarPlantilla = async () => {
+    if (!editando) return;
+    try {
+      await (editando.id ? api.editarPlantilla(editando.id, editando.datos) : api.crearPlantilla(editando.datos));
+      toast({ titulo: 'Plantilla guardada', msg: editando.datos.name }); setEditando(null); setErrModal(''); cargar();
+    } catch (e) { setErrModal(e instanceof Error ? e.message : 'No se pudo guardar'); }
+  };
+
+  const crearCampana = async () => {
+    if (!nueva) return;
+    try {
+      await api.crearCampana({ name: nueva.name, template_id: Number(nueva.template_id), prospect_ids: enviablesPorArchivo[nueva.archivo] ?? [] });
+      toast({ titulo: 'Campaña creada en borrador', msg: nueva.name }); setNueva(null); setErrModal(''); cargar();
+    } catch (e) { setErrModal(e instanceof Error ? e.message : 'No se pudo crear'); }
+  };
+
+  const mandarPrueba = async () => {
+    if (!previa) return;
+    try {
+      const r = await api.enviarPrueba(previa.id, paraPrueba);
+      toast({ titulo: r.mode === 'simulado' ? 'Prueba simulada' : 'Prueba enviada', msg: r.mode === 'simulado' ? 'Modo simulado: no salió ningún correo' : `Revisa la bandeja de ${r.to}` });
+      setErrModal('');
+    } catch (e) { setErrModal(e instanceof Error ? e.message : 'No se pudo enviar la prueba'); }
+  };
+
+  const confirmarBorrado = async () => {
+    if (!borrar) return;
+    try {
+      await (borrar.tipo === 'plantilla' ? api.eliminarPlantilla(borrar.id) : api.eliminarCampana(borrar.id));
+      toast({ titulo: borrar.tipo === 'plantilla' ? 'Plantilla eliminada' : 'Campaña eliminada', msg: borrar.nombre }); cargar();
+    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo eliminar'); }
+    setBorrar(null);
+  };
+  const modalBorrar = borrar && (
+    <Confirmar titulo={borrar.tipo === 'plantilla' ? 'Eliminar plantilla' : 'Eliminar campaña'} onSi={confirmarBorrado} onNo={() => setBorrar(null)}>
+      {borrar.tipo === 'plantilla'
+        ? <>¿Eliminar la plantilla «{borrar.nombre}»?</>
+        : <>¿Eliminar la campaña «{borrar.nombre}»? Los prospectos no se borran, y los correos ya enviados se conservan en el historial de Seguimiento.</>}
+    </Confirmar>
+  );
+
+  const verPrevia = async (c: CampanaApi) => {
+    try { setPrevia({ id: c.id, nombre: c.name, items: await api.vistaPrevia(c.id) }); setErrModal(''); } catch (e) { setError(e instanceof Error ? e.message : 'Error'); }
+  };
+
+  const modalPlantilla = editando && (
+    <Modal titulo={editando.id ? 'Editar plantilla' : 'Nueva plantilla'} onCerrar={() => { setEditando(null); setErrModal(''); }}>
+      <TextField label="Nombre" value={editando.datos.name} onChange={e => setEditando({ ...editando, datos: { ...editando.datos, name: e.target.value } })} />
+      <Select value={editando.datos.kind} onChange={e => setEditando({ ...editando, datos: { ...editando.datos, kind: e.target.value as PlantillaIn['kind'] } })}>
+        <option value="primer_contacto">Primer contacto</option><option value="seguimiento">Seguimiento</option>
+      </Select>
+      <TextField label="Asunto (admite {nombre} {empresa} {cargo})" value={editando.datos.subject} onChange={e => setEditando({ ...editando, datos: { ...editando.datos, subject: e.target.value } })} />
+      <label className="w-field"><span className="w-label">Cuerpo</span>
+        <textarea className="correos__area" rows={7} value={editando.datos.body} onChange={e => setEditando({ ...editando, datos: { ...editando.datos, body: e.target.value } })} />
+      </label>
+      {errModal && <Aviso tipo="alerta">{errModal}</Aviso>}
+      <div style={fila}><Boton variante="borde" onClick={() => setEditando(null)}>Cancelar</Boton><Boton onClick={guardarPlantilla}>Guardar</Boton></div>
+    </Modal>
+  );
+
+  if (subId === 'plantillas') return (
+    <>
+      {modalPlantilla}
+      {modalBorrar}
+      {error && <BentoItem size="bar"><Aviso tipo="alerta">{error}</Aviso></BentoItem>}
+      <BentoItem size="huge">
+        <Card titulo="Plantillas de correo" derecha={<Boton onClick={() => setEditando({ datos: VACIA })}><Plus size={14} /> Nueva</Boton>} flush>
+          <DataTable keyOf={p => String(p.id)} vacio="Aún no tienes plantillas." filas={plantillas} columnas={[
+            { titulo: 'Plantilla', render: p => <b>{p.name}</b> },
+            { titulo: 'Asunto', render: p => p.subject },
+            { titulo: 'Tipo', render: p => TIPO[p.kind] },
+            { titulo: '', render: p => <span style={{ display: 'flex', gap: 6 }}>
+              <Boton variante="borde" onClick={() => setEditando({ id: p.id, datos: { name: p.name, kind: p.kind, subject: p.subject, body: p.body } })}><Pencil size={14} /> Editar</Boton>
+              <Boton variante="borde" aria-label="Eliminar plantilla" title="Eliminar" onClick={() => setBorrar({ tipo: 'plantilla', id: p.id, nombre: p.name })}><Trash2 size={14} /></Boton>
+            </span> },
+          ]} />
+        </Card>
+      </BentoItem>
+    </>
+  );
+
+  return (
+    <>
+      {modalPlantilla}
+      {modalBorrar}
+      {nueva && (
+        <Modal titulo="Nueva campaña (borrador)" onCerrar={() => { setNueva(null); setErrModal(''); }}>
+          <TextField label="Nombre de la campaña" value={nueva.name} onChange={e => setNueva({ ...nueva, name: e.target.value })} />
+          <Select value={nueva.template_id} onChange={e => setNueva({ ...nueva, template_id: e.target.value })}>
+            <option value="">Plantilla…</option>{plantillas.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </Select>
+          <Select value={nueva.archivo} onChange={e => setNueva({ ...nueva, archivo: e.target.value })}>
+            <option value="">Prospectos enviables de…</option>
+            {Object.entries(enviablesPorArchivo).map(([f, ids]) => <option key={f} value={f}>{f} ({ids.length})</option>)}
+          </Select>
+          {errModal && <Aviso tipo="alerta">{errModal}</Aviso>}
+          <div style={fila}><Boton variante="borde" onClick={() => setNueva(null)}>Cancelar</Boton><Boton onClick={crearCampana}>Crear borrador</Boton></div>
+        </Modal>
+      )}
+      {aEnviar && (
+        <Modal titulo="Confirmar envío" onCerrar={() => { setAEnviar(null); setResultado(null); }}>
+          {!resultado ? (
+            <>
+              <p>¿Seguro que quieres enviar «{aEnviar.c.name}» a <b>{aEnviar.dest.length}</b> prospectos?</p>
+              {ajustes?.mode === 'simulado' && <Aviso>Modo simulado: no sale ningún correo y nada cambia de estado.</Aviso>}
+              {ajustes?.mode === 'prueba' && <Aviso tipo="alerta">Modo prueba: se enviarán máximo 3 correos, todos a {ajustes.test_recipient}, no a los prospectos.</Aviso>}
+              {ajustes?.mode === 'real' && <Aviso tipo="alerta">Envío REAL desde Outlook, hasta {ajustes.per_day} por día con pausa de {ajustes.delay_seconds}s. No se puede deshacer.</Aviso>}
+              {aEnviar.dest.some(d => d.catch_all) && <Aviso>{aEnviar.dest.filter(d => d.catch_all).length} destinatarios son «catch-all»: pueden rebotar.</Aviso>}
+              <ul className="correos__dest">{aEnviar.dest.map(d => <li key={d.prospect_id}><b>{d.name}</b> · {d.company} · {d.email}</li>)}</ul>
+              {errModal && <Aviso tipo="alerta">{errModal}</Aviso>}
+              <div style={fila}><Boton variante="borde" onClick={() => setAEnviar(null)}>Cancelar</Boton><Boton onClick={confirmarEnvio}>Sí, enviar</Boton></div>
+            </>
+          ) : (
+            <>
+              <Aviso tipo="ok">{resultado.started ? 'Envío iniciado; verás el avance en la tabla.'
+                : `${resultado.sent} correos ${resultado.mode === 'simulado' ? 'simulados (no salió ninguno de verdad)' : 'enviados a tu dirección de prueba'}.`}
+                {resultado.stopped === 'limite_diario' && (resultado.mode === 'prueba'
+                  ? ` Modo prueba: tope de 3 correos; así que ${resultado.remaining} quedan sin enviar.`
+                  : ` Con el límite de ${ajustes?.per_day ?? ''} por día, ${resultado.remaining} saldrían en los días siguientes.`)}
+                {resultado.stopped.startsWith('error') && ` Se detuvo: ${resultado.stopped}.`}</Aviso>
+              <div style={fila}><Boton onClick={() => { setAEnviar(null); setResultado(null); }}>Cerrar</Boton></div>
+            </>
+          )}
+        </Modal>
+      )}
+      {previa && (
+        <Modal titulo={`Vista previa · ${previa.nombre}`} onCerrar={() => setPrevia(null)}>
+          {previa.items.map(i => (
+            <div key={i.prospect_id} className="correos__mail">
+              <small>Para: {i.to}</small><b>{i.subject}</b>
+              {/* sandbox sin scripts: el HTML del correo se ve igual que llegará, sin poder ejecutar nada */}
+              <iframe className="correos__frame" sandbox="" srcDoc={i.html} title={`Correo para ${i.to}`} />
+            </div>
+          ))}
+          <div className="correos__prueba">
+            <TextField label="Enviarme una prueba a…" type="email" value={paraPrueba} onChange={e => setParaPrueba(e.target.value)} />
+            <Boton disabled={!paraPrueba} onClick={mandarPrueba}><Send size={14} /> Enviar prueba</Boton>
+          </div>
+          {errModal && <Aviso tipo="alerta">{errModal}</Aviso>}
+        </Modal>
+      )}
+      {error && <BentoItem size="bar"><Aviso tipo="alerta">{error}</Aviso></BentoItem>}
+      {ajustes && ajustes.mode !== 'real' && <BentoItem size="bar"><Aviso tipo="alerta">{ajustes.mode === 'simulado' ? 'Modo simulado (DRY_RUN): ningún correo sale de verdad.' : `Modo prueba: todo se envía a ${ajustes.test_recipient}.`}</Aviso></BentoItem>}
+      <BentoItem size="huge">
+        <Card titulo="Campañas" derecha={<Boton disabled={!plantillas.length} onClick={() => setNueva({ name: '', template_id: '', archivo: '' })}><Plus size={14} /> Nueva</Boton>} flush>
+          <DataTable keyOf={c => String(c.id)} vacio={plantillas.length ? 'Aún no creas campañas.' : 'Crea primero una plantilla.'} filas={campanas} columnas={[
+            { titulo: 'Campaña', render: c => <b>{c.name}</b> },
+            { titulo: 'Plantilla', render: c => plantillas.find(t => t.id === c.template_id)?.name ?? '—' },
+            { titulo: 'Prospectos', derecha: true, render: c => c.prospects },
+            { titulo: 'Estado', render: c => <Etiqueta tono={c.status === 'borrador' ? 'pend' : 'ok'}>{c.status}</Etiqueta> },
+            { titulo: '', render: c => <span style={{ display: 'flex', gap: 6 }}>
+              <Boton variante="borde" onClick={() => verPrevia(c)}><Eye size={14} /> Vista previa</Boton>
+              <Boton variante="borde" aria-label="Eliminar campaña" title="Eliminar" disabled={c.status === 'enviando' && enviando} onClick={() => setBorrar({ tipo: 'campana', id: c.id, nombre: c.name })}><Trash2 size={14} /></Boton>
+              {c.status !== 'enviada' && <Boton disabled={c.status === 'enviando' && ajustes?.mode === 'real' && enviando} onClick={() => pedirEnvio(c)}><Send size={14} /> {c.status === 'enviando' ? 'Continuar' : 'Enviar'}</Boton>}
+            </span> },
+          ]} />
+        </Card>
+      </BentoItem>
+    </>
+  );
+}

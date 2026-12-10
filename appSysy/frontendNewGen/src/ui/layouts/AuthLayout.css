@@ -1,0 +1,10 @@
+.auth { position: relative; overflow: hidden; color: var(--text); min-height: 100%; display: flex; align-items: center; background: var(--bg); }
+.auth__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* velo azul marino: legibilidad del formulario sobre el video */
+.auth__shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(7, 21, 48, .88) 0%, rgba(7, 21, 48, .55) 45%, rgba(7, 21, 48, .15) 100%); }
+.auth__panel {
+  position: relative; width: min(380px, 100% - 48px); margin-left: clamp(24px, 12vw, 200px);
+  display: flex; flex-direction: column; align-items: center; gap: 20px;
+}
+.auth__logo { width: 190px; margin-bottom: 8px; filter: brightness(0) invert(1); }
+@media (max-width: 700px) { .auth__panel { margin: 0 auto; } .auth__shade { background: rgba(7, 21, 48, .75); } }

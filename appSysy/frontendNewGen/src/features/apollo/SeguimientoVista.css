@@ -1,0 +1,11 @@
+.resp { display: grid; gap: 12px; }
+.resp__item { border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; display: grid; gap: 10px; background: var(--surface); }
+.resp__head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.resp__head > div { display: grid; gap: 2px; min-width: 0; }
+.resp__head span { font-size: 13px; color: var(--text-muted); }
+.resp__head small, .resp__head time { font-size: 12px; color: var(--text-muted); }
+.resp__head time { white-space: nowrap; }
+.resp__quote { border-left: 3px solid var(--accent); padding: 6px 12px; font-size: 14px; line-height: 1.5; background: var(--surface2); border-radius: 0 10px 10px 0; overflow-wrap: anywhere; }
+.resp__ctx { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12px; color: var(--text-muted); }
+.resp__ctx span { display: inline-flex; align-items: center; gap: 5px; }
+.resp__ctx .sel { margin-left: auto; }
