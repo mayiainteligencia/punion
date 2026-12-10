@@ -1,4 +1,5 @@
-"""Composición: único lugar que une puertos con adaptadores."""
+"""Composición: único lugar que une puertos con adaptadores.
+Cada usuario autorizado tiene su propio espacio aislado (BD SQLite, ajustes, credenciales de correo y logo propios)."""
 import asyncio
 import os
 from contextlib import asynccontextmanager
@@ -23,7 +24,7 @@ from app.infrastructure.persistence.sqlite_settings import SqliteSettingsRepo, S
 from app.infrastructure.reports.xlsx_writer import XlsxWriter
 from app.infrastructure.security import Crypto, load_or_create_key
 from app.interfaces.api.routers import auth, campaigns, dashboard, imports, prospects, reports, settings, templates, tracking
-from app.interfaces.api.routers.auth import refresh_session_if_active, require_admin
+from app.interfaces.api.routers.auth import _current_user, refresh_session_if_active, require_admin
 
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))  # backend/.env; no pisa variables ya definidas
@@ -41,17 +42,23 @@ async def _sync_periodico(app: FastAPI):
     from app.application.use_cases.sync_inbox import sync_inbox
     c = app.state.c
     while True:
-        cfg = c.config()
-        minutos = cfg.sync_minutes if cfg.sync_minutes > 0 else 10.0
-        await asyncio.sleep(minutos * 60)
-        cfg = c.config()
-        if cfg.mode != 'real' or cfg.sync_minutes <= 0:
-            continue
-        try:
-            mailer = c.get_mailer()
-            await asyncio.to_thread(lambda: sync_inbox(mailer=mailer, prospects=c.prospects, events=c.events))
-        except MailerError:
-            pass  # sin autorizar / sin red: se reintenta en el siguiente ciclo
+        await asyncio.sleep(60)
+        users = c.users.list()
+        uids = [u.id for u in users if u.id is not None] or [1]
+        for uid in uids:
+            ws = c.workspace(uid)
+            cfg = ws.config()
+            if cfg.mode != 'real' or cfg.sync_minutes <= 0:
+                continue
+            now = asyncio.get_event_loop().time()
+            if now - ws.last_sync < cfg.sync_minutes * 60:
+                continue
+            ws.last_sync = now
+            try:
+                mailer = ws.get_mailer()
+                await asyncio.to_thread(lambda m=mailer, w=ws: sync_inbox(mailer=m, prospects=w.prospects, events=w.events))
+            except MailerError:
+                pass  # sin autorizar / sin red: se reintenta en el siguiente ciclo
 
 
 def _seed_config(env, dry_run: bool | None, test_recipient: str | None, per_day: int | None, delay: float | None) -> AppConfig:
@@ -99,50 +106,97 @@ def create_app(db_path: str | None = None, *, mailer=None, dry_run: bool | None 
     key = key_env if key_env else load_or_create_key(os.path.join(data_dir, 'secret.key'))
     crypto = Crypto(key)
 
-    engine = make_engine(actual_db)
-    settings_repo = SqliteSettingsRepo(engine, crypto)
-    user_repo = SqliteUserRepo(engine)
-
-    if settings_repo.is_empty():
-        settings_repo.save(_seed_config(env, dry_run, test_recipient, per_day, delay))
-
+    main_engine = make_engine(actual_db)
+    user_repo = SqliteUserRepo(main_engine)
     default_logo = os.path.abspath(env('LOGO_PATH', os.path.join(os.path.dirname(__file__), '..', 'assets', 'logo.png')))
-    custom_logo = os.path.join(data_dir, 'logo.png')
     auth_enabled = env('DISABLE_AUTH', '').lower() != 'true' if require_auth is None else require_auth
+    reader = PandasApolloReader()
+    report_writer = XlsxWriter()
+    app_url = env('APP_URL', 'http://localhost:5173').rstrip('/')
+    oauth_flows: dict = {}
 
-    def effective_logo_path() -> str:
-        return custom_logo if os.path.exists(custom_logo) else default_logo
+    workspaces: dict[int, SimpleNamespace] = {}
 
-    def build_signature() -> Signature:
-        cfg = settings_repo.get()
-        return Signature(cfg.sender_name, cfg.sender_title, cfg.sender_phone, cfg.company_url, logo=os.path.exists(effective_logo_path()))
-
-    def build_mailer(real_only: bool = False):
-        cfg = settings_repo.get()
-        if mailer is not None:
-            if not real_only and cfg.mode == 'prueba' and cfg.test_recipient:
-                return RedirectMailer(mailer, cfg.test_recipient)
-            return mailer
-        if not real_only and cfg.mode == 'simulado':
-            return FakeMailer()
-        m = cfg.mail
-        logo = effective_logo_path()
-        if m.provider == 'outlook_graph':
-            real = GraphMailer(
-                m.azure_tenant_id, m.azure_client_id, '', logo,
-                client_secret=m.azure_client_secret,
-                cache_data=m.msal_cache,
-                on_cache_change=lambda data: settings_repo.set_many({'msal_cache': data}),
-            )
-        elif m.provider == 'gmail_smtp':
-            real = SmtpMailer(m.smtp_user, m.smtp_password, cfg.sender_name, 'smtp.gmail.com', 587, 'imap.gmail.com', logo)
-        elif m.provider == 'smtp':
-            real = SmtpMailer(m.smtp_user, m.smtp_password, cfg.sender_name, m.smtp_host, m.smtp_port, m.imap_host, logo)
+    def get_workspace(uid: int) -> SimpleNamespace:
+        if uid in workspaces:
+            return workspaces[uid]
+        if uid == 1:
+            eng = main_engine
+            custom_logo = os.path.join(data_dir, 'logo.png')
+            s_repo = SqliteSettingsRepo(eng, crypto)
+            if s_repo.is_empty():
+                s_repo.save(_seed_config(env, dry_run, test_recipient, per_day, delay))
         else:
-            real = _UnconfiguredMailer()
-        if not real_only and cfg.mode == 'prueba' and cfg.test_recipient:
-            return RedirectMailer(real, cfg.test_recipient)
-        return real
+            ws_db = os.path.join(data_dir, f'workspace_{uid}.db')
+            eng = make_engine(ws_db)
+            custom_logo = os.path.join(data_dir, f'logo_{uid}.png')
+            s_repo = SqliteSettingsRepo(eng, crypto)
+            if s_repo.is_empty():
+                s_repo.save(AppConfig())  # espacio limpio y seguro (simulado, sin credenciales ajenas)
+
+        def effective_logo_path() -> str:
+            return custom_logo if os.path.exists(custom_logo) else default_logo
+
+        def build_signature() -> Signature:
+            cfg = s_repo.get()
+            return Signature(cfg.sender_name, cfg.sender_title, cfg.sender_phone, cfg.company_url, logo=os.path.exists(effective_logo_path()))
+
+        def build_mailer(real_only: bool = False):
+            cfg = s_repo.get()
+            if mailer is not None:
+                if not real_only and cfg.mode == 'prueba' and cfg.test_recipient:
+                    return RedirectMailer(mailer, cfg.test_recipient)
+                return mailer
+            if not real_only and cfg.mode == 'simulado':
+                return FakeMailer()
+            m = cfg.mail
+            logo = effective_logo_path()
+            if m.provider == 'outlook_graph':
+                real = GraphMailer(
+                    m.azure_tenant_id, m.azure_client_id, '', logo,
+                    client_secret=m.azure_client_secret,
+                    cache_data=m.msal_cache,
+                    on_cache_change=lambda data: s_repo.set_many({'msal_cache': data}),
+                )
+            elif m.provider == 'gmail_smtp':
+                real = SmtpMailer(m.smtp_user, m.smtp_password, cfg.sender_name, 'smtp.gmail.com', 587, 'imap.gmail.com', logo)
+            elif m.provider == 'smtp':
+                real = SmtpMailer(m.smtp_user, m.smtp_password, cfg.sender_name, m.smtp_host, m.smtp_port, m.imap_host, logo)
+            else:
+                real = _UnconfiguredMailer()
+            if not real_only and cfg.mode == 'prueba' and cfg.test_recipient:
+                return RedirectMailer(real, cfg.test_recipient)
+            return real
+
+        ws = SimpleNamespace(
+            user_id=uid,
+            reader=reader,
+            prospects=SqliteProspectRepo(eng),
+            imports=SqliteImportRepo(eng),
+            templates=SqliteTemplateRepo(eng),
+            campaigns=SqliteCampaignRepo(eng),
+            events=SqliteEventRepo(eng),
+            settings=s_repo,
+            config=s_repo.get,
+            signature=build_signature,
+            get_mailer=build_mailer,
+            effective_logo_path=effective_logo_path,
+            logo_path=default_logo,
+            custom_logo_path=custom_logo,
+            report_writer=report_writer,
+            sending=set(),
+            oauth_flows=oauth_flows,
+            app_url=app_url,
+            last_sync=0.0,
+        )
+        workspaces[uid] = ws
+        return ws
+
+    ws1 = get_workspace(1)
+
+    def for_request(request: Request) -> SimpleNamespace:
+        u = _current_user(request)
+        return get_workspace(u.id if (u and u.id) else 1)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -151,7 +205,6 @@ def create_app(db_path: str | None = None, *, mailer=None, dry_run: bool | None 
         tarea.cancel()
 
     app = FastAPI(title='Power Union · Apollo', lifespan=lifespan)
-    app_url = env('APP_URL', 'http://localhost:5173').rstrip('/')
     allowed_origins = sorted({app_url, 'http://localhost:5173', 'http://127.0.0.1:5173'})
     app.add_middleware(
         CORSMiddleware,
@@ -171,27 +224,31 @@ def create_app(db_path: str | None = None, *, mailer=None, dry_run: bool | None 
         return response
 
     app.state.c = SimpleNamespace(
-        reader=PandasApolloReader(),
-        prospects=SqliteProspectRepo(engine),
-        imports=SqliteImportRepo(engine),
-        templates=SqliteTemplateRepo(engine),
-        campaigns=SqliteCampaignRepo(engine),
-        events=SqliteEventRepo(engine),
-        settings=settings_repo,
+        # Auth global
         users=user_repo,
         crypto=crypto,
-        config=settings_repo.get,
-        signature=build_signature,
-        get_mailer=build_mailer,
-        effective_logo_path=effective_logo_path,
-        logo_path=default_logo,
-        custom_logo_path=custom_logo,
-        report_writer=XlsxWriter(),
-        sending=set(),
-        oauth_flows={},
         login_attempts={},
         require_auth=auth_enabled,
-        app_url=env('APP_URL', 'http://localhost:5173'),
+        oauth_flows=oauth_flows,
+        app_url=app_url,
+        workspace=get_workspace,
+        for_request=for_request,
+        # Atajos al espacio 1 (compatibilidad con tests existentes)
+        reader=ws1.reader,
+        prospects=ws1.prospects,
+        imports=ws1.imports,
+        templates=ws1.templates,
+        campaigns=ws1.campaigns,
+        events=ws1.events,
+        settings=ws1.settings,
+        config=ws1.config,
+        signature=ws1.signature,
+        get_mailer=ws1.get_mailer,
+        effective_logo_path=ws1.effective_logo_path,
+        logo_path=ws1.logo_path,
+        custom_logo_path=ws1.custom_logo_path,
+        report_writer=ws1.report_writer,
+        sending=ws1.sending,
     )
     app.include_router(auth.router)
     app.include_router(settings.assets)

@@ -164,3 +164,35 @@ def test_lista_cerrada_maximo_dos_usuarios(tmp_path):
     assert cliente.get('/dashboard').status_code == 401
 
 
+def test_aislamiento_total_de_datos_entre_soporte_y_cliente(tmp_path):
+    app = create_app(str(tmp_path / 'iso.db'), mailer=FakeMailer(), require_auth=True)
+    soporte = TestClient(app)
+    cliente = TestClient(app)
+
+    soporte.post('/auth/setup', json={'name': 'Martín', 'email': 'martin@empresa.com', 'password': 'clave-soporte-1'})
+    soporte.post('/auth/users', json={'name': 'Cliente', 'email': 'ventas@cliente.com', 'password': 'clave-cliente-1', 'role': 'cliente'})
+    cliente.post('/auth/login', json={'email': 'ventas@cliente.com', 'password': 'clave-cliente-1'})
+
+    # Soporte crea plantilla y configura su correo Gmail
+    soporte.post('/templates', json={'name': 'Plantilla Soporte', 'kind': 'primer_contacto', 'subject': 'S', 'body': 'B'})
+    soporte.put('/settings', json={'mail_provider': 'gmail_smtp', 'smtp_user': 'martin@gmail.com', 'smtp_password': 'secret1', 'sender_name': 'Martín'})
+
+    # Cliente NO ve nada de Soporte (espacio completamente vacío y separado)
+    assert cliente.get('/templates').json() == []
+    assert cliente.get('/prospects').json() == []
+    c_cfg = cliente.get('/settings').json()
+    assert c_cfg['mail_provider'] == 'none' and c_cfg['smtp_user'] == '' and c_cfg['sender_name'] == ''
+
+    # Cliente crea su propia plantilla, guarda su firma y cambia su propia contraseña
+    cliente.post('/templates', json={'name': 'Plantilla Cliente', 'kind': 'primer_contacto', 'subject': 'C', 'body': 'B'})
+    cliente.put('/settings', json={'sender_name': 'Ventas Cliente'})
+    assert cliente.post('/auth/password', json={'current_password': 'clave-cliente-1', 'new_password': 'nueva-clave-cliente'}).status_code == 200
+
+    # Soporte NO ve la plantilla ni la firma del Cliente
+    assert [t['name'] for t in soporte.get('/templates').json()] == ['Plantilla Soporte']
+    assert soporte.get('/settings').json()['sender_name'] == 'Martín'
+    assert [t['name'] for t in cliente.get('/templates').json()] == ['Plantilla Cliente']
+    assert cliente.get('/settings').json()['sender_name'] == 'Ventas Cliente'
+
+
+

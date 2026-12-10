@@ -8,5 +8,5 @@ router = APIRouter(prefix='/dashboard', tags=['dashboard'])
 
 @router.get('', response_model=DashboardOut)
 def resumen(request: Request):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     return get_dashboard(c.prospects, c.events, c.campaigns)

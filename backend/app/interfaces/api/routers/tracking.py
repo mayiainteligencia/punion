@@ -19,7 +19,7 @@ def _out(d: dict) -> ActivityOut:
 
 @router.post('/sync', response_model=SyncOut)
 def sincronizar(request: Request):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     mailer = c.get_mailer()
     try:
         mailer.check()
@@ -30,19 +30,19 @@ def sincronizar(request: Request):
 
 @router.get('/replies', response_model=list[ActivityOut])
 def respuestas(request: Request):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     return [_out(d) for d in list_activity(c.events, c.prospects, c.campaigns, ('reply',))]
 
 
 @router.get('/activity', response_model=list[ActivityOut])
 def actividad(request: Request):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     return [_out(d) for d in list_activity(c.events, c.prospects, c.campaigns, ('sent', 'reply', 'bounce'))]
 
 
 @router.patch('/replies/{id}', response_model=ActivityOut)
 def tono(request: Request, id: int, body: ToneIn):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     try:
         mark_reply_tone(id, body.tone, c.events, c.prospects)
     except LookupError as e:

@@ -8,7 +8,7 @@ XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 @router.get('/{slug}.xlsx')
 def descargar(request: Request, slug: str):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     try:
         data = build_report(slug, c.prospects, c.events, c.report_writer)
     except LookupError as e:

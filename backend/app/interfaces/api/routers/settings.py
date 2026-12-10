@@ -59,13 +59,13 @@ def _to_out(c, cfg: AppConfig) -> SettingsOut:
 
 @router.get('', response_model=SettingsOut)
 def ajustes(request: Request):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     return _to_out(c, c.config())
 
 
 @router.put('', response_model=SettingsOut)
 def actualizar_ajustes(request: Request, body: SettingsUpdateIn):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     cfg = c.config()
     if body.mode is not None: cfg.mode = body.mode
     if body.test_recipient is not None: cfg.test_recipient = body.test_recipient.strip()
@@ -105,7 +105,7 @@ def actualizar_ajustes(request: Request, body: SettingsUpdateIn):
 
 @router.post('/logo')
 async def subir_logo(request: Request, file: UploadFile = File(...)):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     data = await file.read()
     if not data or len(data) > MAX_LOGO_BYTES:
         raise HTTPException(400, 'El logo debe pesar menos de 2 MB')
@@ -119,7 +119,7 @@ async def subir_logo(request: Request, file: UploadFile = File(...)):
 
 @router.delete('/logo')
 def quitar_logo(request: Request):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     if os.path.exists(c.custom_logo_path):
         os.remove(c.custom_logo_path)
     return {'ok': True}
@@ -128,7 +128,7 @@ def quitar_logo(request: Request):
 @mail_router.post('/test', dependencies=[Depends(require_admin)])
 def probar_correo(request: Request, body: MailTestIn):
     """Prueba la conexión real de la cuenta configurada (y opcionalmente manda un correo de prueba)."""
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     mailer = c.get_mailer(real_only=True)
     try:
         mailer.check()
@@ -148,7 +148,7 @@ def probar_correo(request: Request, body: MailTestIn):
 
 @mail_router.post('/disconnect', dependencies=[Depends(require_admin)])
 def desconectar_correo(request: Request):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     cfg = c.config()
     cfg.mail.msal_cache = ''
     cfg.mail.microsoft_account = ''
@@ -160,7 +160,7 @@ def desconectar_correo(request: Request):
 
 @mail_router.post('/microsoft/start', dependencies=[Depends(require_admin)])
 def iniciar_microsoft(request: Request, body: MicrosoftStartIn):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     cfg = c.config()
     redirect_uri = body.redirect_uri.strip() or f'{c.app_url.rstrip("/")}/api/mail/microsoft/callback'
     try:
@@ -169,25 +169,26 @@ def iniciar_microsoft(request: Request, body: MicrosoftStartIn):
         raise HTTPException(400, str(e))
     # limpiar flujos viejos
     now = time.time()
-    for k in [k for k, (_, ts) in c.oauth_flows.items() if now - ts > OAUTH_TTL]:
+    for k in [k for k, (_, ts, _) in c.oauth_flows.items() if now - ts > OAUTH_TTL]:
         c.oauth_flows.pop(k, None)
     state = flow.get('state', '')
-    c.oauth_flows[state] = (flow, now)
+    c.oauth_flows[state] = (flow, now, c.user_id)
     return {'auth_uri': flow['auth_uri']}
 
 
 @mail_router.get('/microsoft/callback')
 def callback_microsoft(request: Request):
-    c = request.app.state.c
+    root = request.app.state.c
     params = dict(request.query_params)
     if params.get('error'):
         msg = params.get('error_description') or params.get('error')
         return RedirectResponse(f'/?{urlencode({"seccion": "configuracion", "mail": "error", "msg": msg[:200]})}')
     state = params.get('state', '')
-    entry = c.oauth_flows.pop(state, None)
+    entry = root.oauth_flows.pop(state, None)
     if not entry or (time.time() - entry[1]) > OAUTH_TTL:
         return RedirectResponse(f'/?{urlencode({"seccion": "configuracion", "mail": "error", "msg": "La sesión de Microsoft expiró, inténtalo de nuevo."})}')
-    flow = entry[0]
+    flow, _, uid = entry
+    c = root.workspace(uid)
     cfg = c.config()
     try:
         email, cache_data = finish_auth_flow(cfg.mail.azure_tenant_id, cfg.mail.azure_client_id, flow, params, cfg.mail.azure_client_secret)
@@ -202,7 +203,7 @@ def callback_microsoft(request: Request):
 
 @assets.get('/logo.png')
 def logo(request: Request):
-    path = request.app.state.c.effective_logo_path()
+    path = request.app.state.c.for_request(request).effective_logo_path()
     if not path or not os.path.exists(path): raise HTTPException(404, 'Sin logo')
     media = 'image/jpeg' if open(path, 'rb').read(3).startswith(b'\xff\xd8\xff') else 'image/png'
     return FileResponse(path, media_type=media)

@@ -15,7 +15,7 @@ def _out(c, n: int) -> CampaignOut:
 
 @router.post('', response_model=CampaignOut, status_code=201)
 def crear(request: Request, body: CampaignIn):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     try:
         camp = create_campaign(body.name, body.template_id, body.list, body.prospect_ids, c.templates, c.prospects, c.campaigns)
     except CampaignError as e:
@@ -25,12 +25,12 @@ def crear(request: Request, body: CampaignIn):
 
 @router.get('', response_model=list[CampaignOut])
 def listar(request: Request):
-    return [_out(c, n) for c, n in request.app.state.c.campaigns.list()]
+    return [_out(c, n) for c, n in request.app.state.c.for_request(request).campaigns.list()]
 
 
 @router.get('/{id}/preview', response_model=list[PreviewOut])
 def vista_previa(request: Request, id: int, limit: int = 5):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     r = preview_campaign(id, limit, c.templates, c.prospects, c.campaigns, c.signature())
     if r is None: raise HTTPException(404, 'Campaña no encontrada')
     return [PreviewOut(prospect_id=p.id, to=p.email or '', subject=s, body=b, html=h.replace('cid:logo', '/api/assets/logo.png')) for p, s, b, h in r]
@@ -38,7 +38,7 @@ def vista_previa(request: Request, id: int, limit: int = 5):
 
 @router.get('/{id}/recipients', response_model=list[RecipientOut])
 def destinatarios(request: Request, id: int):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     if not c.campaigns.get(id): raise HTTPException(404, 'Campaña no encontrada')
     ids = set(c.campaigns.pending_ids(id))
     return [RecipientOut(prospect_id=p.id, name=f'{p.first_name} {p.last_name}'.strip(), email=p.email or '', company=p.company, catch_all=p.catch_all)
@@ -48,7 +48,7 @@ def destinatarios(request: Request, id: int):
 @router.post('/{id}/send', response_model=SendOut)
 def enviar(request: Request, id: int, body: SendIn, tasks: BackgroundTasks):
     """Real: arranca en segundo plano (respeta límite diario y pausa). Simulado/prueba: síncrono, sin tocar estados."""
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     cfg = c.config()
     mailer = c.get_mailer()
     persist = cfg.mode == 'real'
@@ -75,7 +75,7 @@ def enviar(request: Request, id: int, body: SendIn, tasks: BackgroundTasks):
 @router.post('/{id}/test-send')
 def enviar_prueba(request: Request, id: int, body: TestSendIn):
     """Te manda a ti el primer correo de la campaña, con su diseño real. No toca estados."""
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     cfg = c.config()
     mailer = c.get_mailer()
     try:
@@ -87,7 +87,7 @@ def enviar_prueba(request: Request, id: int, body: TestSendIn):
 
 @router.delete('/{id}')
 def eliminar(request: Request, id: int):
-    c = request.app.state.c
+    c = request.app.state.c.for_request(request)
     try:
         delete_campaign(id, c.campaigns, c.sending)
     except LookupError as e:
