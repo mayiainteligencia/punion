@@ -34,7 +34,7 @@ export function Notificaciones({ onNavegar }: { onNavegar: (destino: string) => 
   const guardar = (g: Guardado) => { setGuardado(g); try { localStorage.setItem(KEY, JSON.stringify(g)); } catch { /* sin storage */ } };
 
   const consultar = useCallback(() => {
-    api.actividad().then(a => {
+    api.actividad(true).then(a => {
       setActividad(a);
       const maxId = a.reduce((m, x) => Math.max(m, x.id), 0);
       if (ultimoAviso.current === null) { ultimoAviso.current = maxId; return; }

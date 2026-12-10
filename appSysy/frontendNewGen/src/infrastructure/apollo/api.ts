@@ -48,8 +48,10 @@ export interface ResumenApi {
 }
 export type ReporteSlug = 'respondieron' | 'sin-respuesta' | 'completo';
 
-export interface AuthUserApi { email: string; name: string }
+export type RolUsuario = 'soporte' | 'cliente';
+export interface AuthUserApi { id: number; email: string; name: string; role: RolUsuario }
 export interface AuthStatusApi { configured: boolean; authenticated: boolean; user: AuthUserApi | null }
+export interface UsuariosAutorizadosApi { max_users: number; users: AuthUserApi[] }
 
 let onUnauthorized: (() => void) | null = null;
 export const setOnUnauthorized = (fn: (() => void) | null) => { onUnauthorized = fn; };
@@ -82,6 +84,9 @@ export const api = {
   authLogin: (body: { email: string; password: string }) => req<AuthUserApi>('/auth/login', json('POST', body)),
   authLogout: () => req<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
   cambiarPassword: (current_password: string, new_password: string) => req<{ ok: boolean }>('/auth/password', json('POST', { current_password, new_password })),
+  usuariosAutorizados: () => req<UsuariosAutorizadosApi>('/auth/users'),
+  agregarUsuario: (body: { name: string; email: string; password: string; role: RolUsuario }) => req<AuthUserApi>('/auth/users', json('POST', body)),
+  quitarUsuario: (id: number) => del(`/auth/users/${id}`),
 
   // ajustes y correo
   ajustes: () => req<AjustesApi>('/settings'),
@@ -103,7 +108,7 @@ export const api = {
   urlReporte: (slug: ReporteSlug) => `/api/reports/${slug}.xlsx`,
   sincronizar: () => req<SyncApi>('/tracking/sync', { method: 'POST' }),
   respuestas: () => req<ActividadApi[]>('/tracking/replies'),
-  actividad: () => req<ActividadApi[]>('/tracking/activity'),
+  actividad: (background = false) => req<ActividadApi[]>('/tracking/activity', background ? { headers: { 'X-Background-Poll': '1' } } : undefined),
   marcarTono: (id: number, tone: Tono) => req<ActividadApi>(`/tracking/replies/${id}`, { ...json('PATCH', { tone }) }),
   destinatarios: (id: number) => req<DestinatarioApi[]>(`/campaigns/${id}/recipients`),
   enviar: (id: number) => req<EnvioApi>(`/campaigns/${id}/send`, json('POST', { confirm: true })),

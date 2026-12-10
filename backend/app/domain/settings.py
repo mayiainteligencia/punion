@@ -31,8 +31,10 @@ class AppConfig:
 
 
 @dataclass
-class AdminAccount:
+class UserAccount:
     email: str
     name: str
     password_hash: str
+    role: str = 'soporte'  # soporte | cliente
     session_version: int = 1
+    id: int | None = None

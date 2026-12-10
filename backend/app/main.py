@@ -5,7 +5,8 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.application.ports import MailerError
 from app.domain.rules import Signature
@@ -18,11 +19,11 @@ from app.infrastructure.mail.smtp_mailer import SmtpMailer
 from app.infrastructure.persistence.sqlite_repos import (
     SqliteCampaignRepo, SqliteEventRepo, SqliteImportRepo, SqliteProspectRepo, SqliteTemplateRepo, make_engine,
 )
-from app.infrastructure.persistence.sqlite_settings import SqliteAdminRepo, SqliteSettingsRepo
+from app.infrastructure.persistence.sqlite_settings import SqliteSettingsRepo, SqliteUserRepo
 from app.infrastructure.reports.xlsx_writer import XlsxWriter
 from app.infrastructure.security import Crypto, load_or_create_key
 from app.interfaces.api.routers import auth, campaigns, dashboard, imports, prospects, reports, settings, templates, tracking
-from app.interfaces.api.routers.auth import require_admin
+from app.interfaces.api.routers.auth import refresh_session_if_active, require_admin
 
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))  # backend/.env; no pisa variables ya definidas
@@ -100,7 +101,7 @@ def create_app(db_path: str | None = None, *, mailer=None, dry_run: bool | None 
 
     engine = make_engine(actual_db)
     settings_repo = SqliteSettingsRepo(engine, crypto)
-    admin_repo = SqliteAdminRepo(engine)
+    user_repo = SqliteUserRepo(engine)
 
     if settings_repo.is_empty():
         settings_repo.save(_seed_config(env, dry_run, test_recipient, per_day, delay))
@@ -150,6 +151,25 @@ def create_app(db_path: str | None = None, *, mailer=None, dry_run: bool | None 
         tarea.cancel()
 
     app = FastAPI(title='Power Union · Apollo', lifespan=lifespan)
+    app_url = env('APP_URL', 'http://localhost:5173').rstrip('/')
+    allowed_origins = sorted({app_url, 'http://localhost:5173', 'http://127.0.0.1:5173'})
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=True,
+        allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+        allow_headers=['Content-Type', 'X-Background-Poll'],
+    )
+
+    @app.middleware('http')
+    async def seguridad_y_sesion(request: Request, call_next):
+        response = await call_next(request)
+        response.headers['X-Frame-Options'] = 'DENY'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'same-origin'
+        refresh_session_if_active(request, response)
+        return response
+
     app.state.c = SimpleNamespace(
         reader=PandasApolloReader(),
         prospects=SqliteProspectRepo(engine),
@@ -158,7 +178,7 @@ def create_app(db_path: str | None = None, *, mailer=None, dry_run: bool | None 
         campaigns=SqliteCampaignRepo(engine),
         events=SqliteEventRepo(engine),
         settings=settings_repo,
-        admin=admin_repo,
+        users=user_repo,
         crypto=crypto,
         config=settings_repo.get,
         signature=build_signature,

@@ -1,7 +1,7 @@
 """Persistencia en SQLite de configuración (con secretos cifrados) y cuenta única de administrador."""
 from sqlmodel import Field, Session, SQLModel, select
 
-from app.domain.settings import AdminAccount, AppConfig, MailConfig
+from app.domain.settings import AppConfig, MailConfig, UserAccount
 from app.infrastructure.security import Crypto
 
 SECRET_KEYS = {'smtp_password', 'azure_client_secret', 'msal_cache'}
@@ -18,6 +18,16 @@ class AdminRow(SQLModel, table=True):
     id: int = Field(default=1, primary_key=True)
     email: str
     name: str
+    password_hash: str
+    session_version: int = 1
+
+
+class UserRow(SQLModel, table=True):
+    __tablename__ = 'user_account'
+    id: int | None = Field(default=None, primary_key=True)
+    email: str = Field(unique=True, index=True)
+    name: str
+    role: str = 'soporte'  # soporte | cliente
     password_hash: str
     session_version: int = 1
 
@@ -113,23 +123,62 @@ class SqliteSettingsRepo:
             s.commit()
 
 
-class SqliteAdminRepo:
+def _to_user(r: UserRow) -> UserAccount:
+    return UserAccount(r.email, r.name, r.password_hash, r.role, r.session_version, r.id)
+
+
+class SqliteUserRepo:
     def __init__(self, engine):
         self.engine = engine
         SQLModel.metadata.create_all(engine)
-
-    def get(self) -> AdminAccount | None:
+        # Migrar cuenta única anterior (admin_account) si existe y user_account está vacía
         with Session(self.engine) as s:
-            r = s.get(AdminRow, 1)
-            return AdminAccount(r.email, r.name, r.password_hash, r.session_version) if r else None
+            if s.exec(select(UserRow)).first() is None:
+                old = s.get(AdminRow, 1)
+                if old:
+                    s.add(UserRow(email=old.email, name=old.name, role='soporte',
+                                  password_hash=old.password_hash, session_version=old.session_version))
+                    s.commit()
 
-    def save(self, acc: AdminAccount) -> AdminAccount:
+    def list(self) -> list[UserAccount]:
         with Session(self.engine) as s:
-            r = s.get(AdminRow, 1)
-            if r:
-                r.email, r.name, r.password_hash, r.session_version = acc.email, acc.name, acc.password_hash, acc.session_version
-            else:
-                r = AdminRow(id=1, email=acc.email, name=acc.name, password_hash=acc.password_hash, session_version=acc.session_version)
+            return [_to_user(r) for r in s.exec(select(UserRow).order_by(UserRow.id))]
+
+    def get(self, user_id: int) -> UserAccount | None:
+        with Session(self.engine) as s:
+            r = s.get(UserRow, user_id)
+            return _to_user(r) if r else None
+
+    def by_email(self, email: str) -> UserAccount | None:
+        with Session(self.engine) as s:
+            r = s.exec(select(UserRow).where(UserRow.email == email.strip().lower())).first()
+            return _to_user(r) if r else None
+
+    def add(self, acc: UserAccount) -> UserAccount:
+        with Session(self.engine) as s:
+            r = UserRow(email=acc.email, name=acc.name, role=acc.role,
+                        password_hash=acc.password_hash, session_version=acc.session_version)
             s.add(r)
             s.commit()
-        return acc
+            s.refresh(r)
+            return _to_user(r)
+
+    def save(self, acc: UserAccount) -> UserAccount:
+        with Session(self.engine) as s:
+            r = s.get(UserRow, acc.id)
+            if not r:
+                raise LookupError('Usuario no encontrado')
+            r.email, r.name, r.role = acc.email, acc.name, acc.role
+            r.password_hash, r.session_version = acc.password_hash, acc.session_version
+            s.add(r)
+            s.commit()
+            s.refresh(r)
+            return _to_user(r)
+
+    def delete(self, user_id: int) -> bool:
+        with Session(self.engine) as s:
+            r = s.get(UserRow, user_id)
+            if not r: return False
+            s.delete(r)
+            s.commit()
+            return True

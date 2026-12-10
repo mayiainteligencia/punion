@@ -1,4 +1,4 @@
-export interface Sesion { usuario: string; nombre: string }
+export interface Sesion { id?: number; usuario: string; nombre: string; rol?: 'soporte' | 'cliente' }
 
 export interface Credenciales { usuario: string; password: string }
 export interface Registro { nombre: string; usuario: string; password: string }

@@ -35,3 +35,12 @@
   background: #FFFFFF; border: 1px solid var(--border); display: grid; place-items: center;
 }
 .cfg__logo-box img { max-height: 38px; max-width: 140px; object-fit: contain; display: block; }
+
+.cfg__users { display: grid; gap: 10px; }
+.cfg__user-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 14px; background: var(--surface2); border: 1px solid var(--border);
+}
+.cfg__user-row b { display: block; font-size: 14px; color: var(--title); }
+.cfg__user-row small { font-size: 12.5px; color: var(--text-muted); }
+.cfg__user-actions { display: inline-flex; align-items: center; gap: 8px; }

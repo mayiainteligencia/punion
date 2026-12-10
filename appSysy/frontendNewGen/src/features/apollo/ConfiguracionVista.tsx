@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Copy, KeyRound, Mail, PlugZap, Send, ShieldCheck, Unplug, Upload } from 'lucide-react';
-import { api, type AjustesApi, type ModoEnvio, type ProveedorCorreo } from '../../infrastructure/apollo/api';
+import { CheckCircle2, Copy, KeyRound, Mail, PlugZap, Send, ShieldCheck, Trash2, Unplug, Upload, UserPlus, Users } from 'lucide-react';
+import { api, type AjustesApi, type AuthUserApi, type ModoEnvio, type ProveedorCorreo } from '../../infrastructure/apollo/api';
 import { BentoItem } from '../../ui/layouts/BentoGrid';
 import { Aviso, Boton, Card, Etiqueta, PasswordField, Select, TextField, useToast } from '../../ui/widgets';
 import type { VistaProps } from './registro';
@@ -52,10 +52,16 @@ export function ConfiguracionVista({ subId }: VistaProps) {
   const [logoVer, setLogoVer] = useState(0);
   const logoInput = useRef<HTMLInputElement>(null);
 
-  // Seguridad
+  // Seguridad y usuarios autorizados (lista cerrada de máx. 2)
   const [passActual, setPassActual] = useState('');
   const [passNueva, setPassNueva] = useState('');
   const [passConfirmar, setPassConfirmar] = useState('');
+  const [usuarios, setUsuarios] = useState<AuthUserApi[]>([]);
+  const [maxUsuarios, setMaxUsuarios] = useState(2);
+  const [yo, setYo] = useState<AuthUserApi | null>(null);
+  const [nuevoNombre, setNuevoNombre] = useState('');
+  const [nuevoCorreo, setNuevoCorreo] = useState('');
+  const [nuevaClave, setNuevaClave] = useState('');
 
   const aplicar = (d: AjustesApi) => {
     setCfg(d);
@@ -81,6 +87,8 @@ export function ConfiguracionVista({ subId }: VistaProps) {
 
   const cargar = useCallback(() => {
     api.ajustes().then(d => { aplicar(d); setError(''); }).catch(e => setError(e.message));
+    api.usuariosAutorizados().then(u => { setUsuarios(u.users); setMaxUsuarios(u.max_users); }).catch(() => {});
+    api.authStatus().then(st => setYo(st.user)).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -219,6 +227,35 @@ export function ConfiguracionVista({ subId }: VistaProps) {
     } finally { setGuardando(false); }
   };
 
+  const crearUsuarioCliente = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!nuevoNombre.trim() || !nuevoCorreo.trim() || nuevaClave.length < 8) {
+      setError('Completa nombre, correo válido y una contraseña de al menos 8 caracteres');
+      return;
+    }
+    setGuardando(true);
+    try {
+      const u = await api.agregarUsuario({ name: nuevoNombre, email: nuevoCorreo, password: nuevaClave, role: 'cliente' });
+      setNuevoNombre(''); setNuevoCorreo(''); setNuevaClave('');
+      cargar();
+      toast({ titulo: 'Usuario agregado', msg: `${u.name} (${u.email}) ya puede iniciar sesión.` });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo agregar el usuario');
+    } finally { setGuardando(false); }
+  };
+
+  const eliminarUsuario = async (u: AuthUserApi) => {
+    setError('');
+    try {
+      await api.quitarUsuario(u.id);
+      cargar();
+      toast({ titulo: 'Acceso eliminado', msg: `${u.email} ya no puede entrar.` });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo eliminar el usuario');
+    }
+  };
+
   if (subId === 'envio') {
     return (
       <>
@@ -284,13 +321,58 @@ export function ConfiguracionVista({ subId }: VistaProps) {
   }
 
   if (subId === 'seguridad') {
+    const esSoporte = yo?.role === 'soporte';
     return (
       <>
         {error && <BentoItem size="bar"><Aviso tipo="alerta">{error}</Aviso></BentoItem>}
         <BentoItem size="lg">
-          <Card titulo="Cambiar contraseña de administrador" derecha={<Etiqueta tono="importado"><ShieldCheck size={13} /> Acceso único</Etiqueta>}>
+          <Card titulo={`Usuarios autorizados (${usuarios.length}/${maxUsuarios})`} derecha={<Etiqueta tono="importado"><Users size={13} /> Lista cerrada</Etiqueta>}>
+            <div className="cfg__grid">
+              <p className="cfg__nota">
+                Solo los correos de esta lista pueden iniciar sesión (Soporte + Cliente). Nadie más puede registrarse y la sesión se cierra automáticamente tras 20 minutos de inactividad.
+              </p>
+              <div className="cfg__users">
+                {usuarios.map(u => (
+                  <div key={u.id} className="cfg__user-row">
+                    <div>
+                      <b>{u.name} {yo?.id === u.id ? '(tú)' : ''}</b>
+                      <small>{u.email}</small>
+                    </div>
+                    <div className="cfg__user-actions">
+                      <Etiqueta tono={u.role === 'soporte' ? 'importado' : 'ok'}>
+                        {u.role === 'soporte' ? 'Soporte' : 'Cliente'}
+                      </Etiqueta>
+                      {esSoporte && yo?.id !== u.id && (
+                        <Boton type="button" variante="borde" title="Quitar acceso" onClick={() => eliminarUsuario(u)}>
+                          <Trash2 size={14} /> Quitar
+                        </Boton>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {esSoporte && usuarios.length < maxUsuarios && (
+                <form className="cfg__grid" onSubmit={crearUsuarioCliente} style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+                  <strong style={{ fontSize: 13.5, color: 'var(--title)' }}>Agregar 2.º acceso autorizado (Cliente)</strong>
+                  <div className="cfg__cols2">
+                    <TextField label="Nombre" value={nuevoNombre} onChange={e => setNuevoNombre(e.target.value)} placeholder="Ej. Ventas Empresa" />
+                    <TextField label="Correo autorizado" type="email" value={nuevoCorreo} onChange={e => setNuevoCorreo(e.target.value)} placeholder="ventas@empresa.com" />
+                  </div>
+                  <PasswordField label="Contraseña inicial (mín. 8 caracteres)" value={nuevaClave} onChange={e => setNuevaClave(e.target.value)} autoComplete="new-password" />
+                  <div className="cfg__acciones">
+                    <Boton type="submit" disabled={guardando}><UserPlus size={15} /> {guardando ? 'Guardando…' : 'Autorizar usuario'}</Boton>
+                  </div>
+                </form>
+              )}
+            </div>
+          </Card>
+        </BentoItem>
+
+        <BentoItem size="lg">
+          <Card titulo="Cambiar mi contraseña" derecha={<Etiqueta tono="ok"><ShieldCheck size={13} /> Sesión 20 min</Etiqueta>}>
             <form className="cfg__grid" onSubmit={actualizarPassword}>
-              <p className="cfg__nota">Solo existe un usuario administrador para proteger las cuentas de correo y campañas. Al cambiar la contraseña se cierran las demás sesiones.</p>
+              <p className="cfg__nota">Al cambiar tu contraseña se cierran automáticamente tus demás sesiones abiertas.</p>
               <PasswordField label="Contraseña actual" value={passActual} onChange={e => setPassActual(e.target.value)} autoComplete="current-password" />
               <PasswordField label="Nueva contraseña (mín. 8 caracteres)" value={passNueva} onChange={e => setPassNueva(e.target.value)} autoComplete="new-password" />
               <PasswordField label="Confirmar nueva contraseña" value={passConfirmar} onChange={e => setPassConfirmar(e.target.value)} autoComplete="new-password" />

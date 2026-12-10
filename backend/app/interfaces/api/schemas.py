@@ -172,9 +172,14 @@ class MicrosoftStartIn(BaseModel):
     redirect_uri: str = ''
 
 
+UserRole = Literal['soporte', 'cliente']
+
+
 class AuthUserOut(BaseModel):
+    id: int
     email: str
     name: str
+    role: UserRole = 'soporte'
 
 
 class AuthStatusOut(BaseModel):
@@ -183,10 +188,22 @@ class AuthStatusOut(BaseModel):
     user: AuthUserOut | None = None
 
 
+class AuthorizedUsersOut(BaseModel):
+    max_users: int
+    users: list[AuthUserOut]
+
+
 class SetupIn(BaseModel):
     name: str
     email: str
     password: str
+
+
+class CreateUserIn(BaseModel):
+    name: str
+    email: str
+    password: str
+    role: UserRole = 'cliente'
 
 
 class LoginIn(BaseModel):

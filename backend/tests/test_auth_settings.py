@@ -112,3 +112,55 @@ def test_outlook_oauth_start_y_callback(tmp_path, monkeypatch):
 
     st = c.get('/settings').json()
     assert st['mail_provider'] == 'outlook_graph' and st['microsoft_connected'] is True and st['active_account'] == 'ventas@empresa.com'
+
+
+def test_sesion_inactividad_headers_y_cors(tmp_path):
+    app = create_app(str(tmp_path / 'sec.db'), mailer=FakeMailer(), require_auth=True)
+    c = TestClient(app)
+    c.post('/auth/setup', json={'name': 'Admin', 'email': 'admin@empresa.com', 'password': 'clave-segura-123'})
+
+    # Petición normal renueva la cookie (sliding 20 min) y trae headers de seguridad
+    r1 = c.get('/dashboard')
+    assert r1.status_code == 200
+    assert r1.headers.get('x-frame-options') == 'DENY'
+    assert r1.headers.get('x-content-type-options') == 'nosniff'
+    assert 'pu_session=' in r1.headers.get('set-cookie', '')
+
+    # Polling automático en segundo plano NO renueva la sesión
+    r2 = c.get('/tracking/activity', headers={'X-Background-Poll': '1'})
+    assert r2.status_code == 200
+    assert 'pu_session=' not in r2.headers.get('set-cookie', '')
+
+    # CORS rechaza orígenes desconocidos
+    r3 = c.get('/auth/status', headers={'Origin': 'https://sitio-malicioso.com'})
+    assert r3.headers.get('access-control-allow-origin') is None
+
+
+def test_lista_cerrada_maximo_dos_usuarios(tmp_path):
+    app = create_app(str(tmp_path / 'u2.db'), mailer=FakeMailer(), require_auth=True)
+    soporte = TestClient(app)
+    cliente = TestClient(app)
+
+    # 1er usuario (soporte)
+    r1 = soporte.post('/auth/setup', json={'name': 'Martín Cortés', 'email': 'martin@empresa.com', 'password': 'clave-soporte-1'})
+    assert r1.status_code == 201 and r1.json()['role'] == 'soporte'
+
+    # Soporte agrega al 2do usuario (cliente)
+    r2 = soporte.post('/auth/users', json={'name': 'Cliente', 'email': 'ventas@cliente.com', 'password': 'clave-cliente-1', 'role': 'cliente'})
+    assert r2.status_code == 201 and r2.json()['role'] == 'cliente'
+    cid = r2.json()['id']
+
+    # Un 3er usuario queda bloqueado (409)
+    r3 = soporte.post('/auth/users', json={'name': 'Tercero', 'email': 'tercero@otro.com', 'password': 'clave-tercero-1', 'role': 'cliente'})
+    assert r3.status_code == 409
+
+    # El cliente puede iniciar sesión, pero no gestionar usuarios (403)
+    assert cliente.post('/auth/login', json={'email': 'ventas@cliente.com', 'password': 'clave-cliente-1'}).status_code == 200
+    assert cliente.get('/dashboard').status_code == 200
+    assert cliente.delete(f'/auth/users/{r1.json()["id"]}').status_code == 403
+
+    # Soporte puede quitar al 2do usuario para reemplazarlo
+    assert soporte.delete(f'/auth/users/{cid}').status_code == 200
+    assert cliente.get('/dashboard').status_code == 401
+
+

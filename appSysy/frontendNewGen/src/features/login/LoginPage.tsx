@@ -5,11 +5,12 @@ import './LoginPage.css';
 
 interface Props {
   configurado: boolean;
+  aviso?: string;
   onLogin: (correo: string, password: string) => Promise<void>;
   onSetup: (nombre: string, correo: string, password: string) => Promise<void>;
 }
 
-export function LoginPage({ configurado, onLogin, onSetup }: Props) {
+export function LoginPage({ configurado, aviso, onLogin, onSetup }: Props) {
   const [nombre, setNombre] = useState('');
   const [correo, setCorreo] = useState('');
   const [password, setPassword] = useState('');
@@ -42,10 +43,14 @@ export function LoginPage({ configurado, onLogin, onSetup }: Props) {
   return (
     <AuthLayout>
       <form className="login" onSubmit={enviar}>
-        <h1 className="login__title">{configurado ? 'Iniciar sesión' : 'Crear acceso de administrador'}</h1>
+        <h1 className="login__title">{configurado ? 'Iniciar sesión' : 'Crear acceso inicial (Soporte)'}</h1>
+        {aviso && <p className="login__aviso">{aviso}</p>}
+        {configurado && !aviso && (
+          <p className="login__aviso">Inicia sesión con tu correo autorizado.</p>
+        )}
         {!configurado && (
           <p className="login__aviso">
-            Esta es la primera vez que abres la plataforma. Crea las credenciales únicas para proteger tus campañas y cuentas de correo.
+            Primera configuración: crea la cuenta de soporte. Después podrás agregar al usuario del cliente en Configuración → Seguridad (máximo 2 accesos autorizados).
           </p>
         )}
         {!configurado && (

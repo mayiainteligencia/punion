@@ -36,21 +36,24 @@ class Crypto:
         except InvalidToken:
             return ''  # clave distinta (se borró secret.key): equivale a no tener el secreto
 
-    # ---- sesión: "<expira>.<versión>.<firma>" ----
+    # ---- sesión: "<expira>.<user_id>.<versión>.<firma>" ----
     def _firma(self, msg: str) -> str:
         return base64.urlsafe_b64encode(hmac.new(self._mac, msg.encode(), hashlib.sha256).digest()).decode().rstrip('=')
 
-    def make_session(self, version: int, ttl_seconds: int) -> str:
-        msg = f'{int(time.time()) + ttl_seconds}.{version}'
+    def make_session(self, user_id: int, version: int, ttl_seconds: int) -> str:
+        msg = f'{int(time.time()) + ttl_seconds}.{user_id}.{version}'
         return f'{msg}.{self._firma(msg)}'
 
-    def check_session(self, token: str, version: int) -> bool:
+    def parse_session(self, token: str) -> tuple[int, int] | None:
+        """Devuelve (user_id, version) si la firma y la expiración son válidas; si no, None."""
         try:
-            exp, ver, firma = token.split('.')
-            ok = hmac.compare_digest(firma, self._firma(f'{exp}.{ver}'))
-            return ok and int(ver) == version and int(exp) > time.time()
+            exp, uid, ver, firma = token.split('.')
+            ok = hmac.compare_digest(firma, self._firma(f'{exp}.{uid}.{ver}'))
+            if ok and int(exp) > time.time():
+                return int(uid), int(ver)
+            return None
         except (ValueError, AttributeError):
-            return False
+            return None
 
 
 def hash_password(password: str) -> str:
