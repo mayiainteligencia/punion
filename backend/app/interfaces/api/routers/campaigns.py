@@ -1,3 +1,5 @@
+from base64 import b64encode
+
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
 from app.application.use_cases.create_campaign import CampaignError, create_campaign
@@ -33,7 +35,16 @@ def vista_previa(request: Request, id: int, limit: int = 5):
     c = request.app.state.c.for_request(request)
     r = preview_campaign(id, limit, c.templates, c.prospects, c.campaigns, c.signature())
     if r is None: raise HTTPException(404, 'Campaña no encontrada')
-    return [PreviewOut(prospect_id=p.id, to=p.email or '', subject=s, body=b, html=h.replace('cid:logo', '/api/assets/logo.png')) for p, s, b, h in r]
+    files = c.templates.files(c.campaigns.get(id).template_id)
+
+    def ver(h: str) -> str:  # en la vista previa las imágenes van como data: (el iframe aislado no manda la cookie)
+        for f in files:
+            if f.cid:
+                h = h.replace(f'cid:{f.cid}"', f'data:{f.mime};base64,{b64encode(f.data).decode()}"')
+        return h.replace('cid:logo', '/api/assets/logo.png')
+
+    pdfs = [f.filename for f in files if not f.cid]
+    return [PreviewOut(prospect_id=p.id, to=p.email or '', subject=s, body=b, html=ver(h), attachments=pdfs) for p, s, b, h in r]
 
 
 @router.get('/{id}/recipients', response_model=list[RecipientOut])

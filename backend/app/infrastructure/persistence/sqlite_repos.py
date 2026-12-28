@@ -7,7 +7,7 @@ from sqlmodel import Field, Session, SQLModel, create_engine, delete, select
 
 from app.domain.campaign import Campaign, CampaignStatus
 from app.domain.email_event import EmailEvent
-from app.domain.template import EmailTemplate
+from app.domain.template import Attachment, EmailTemplate
 from app.domain.prospect import ImportFile, Prospect, ProspectStatus
 
 IntList = list[int]  # `list` queda tapado dentro de los repos que definen .list()
@@ -59,6 +59,15 @@ class TemplateRow(SQLModel, table=True):
     kind: str
     subject: str
     body: str
+
+
+class TemplateFileRow(SQLModel, table=True):
+    __tablename__ = 'template_file'
+    id: int | None = Field(default=None, primary_key=True)
+    template_id: int = Field(index=True)
+    filename: str
+    mime: str
+    data: bytes
 
 
 class CampaignRow(SQLModel, table=True):
@@ -201,8 +210,28 @@ class SqliteTemplateRepo:
     def delete(self, id: int) -> bool:
         with Session(self.engine) as s:
             r = s.get(TemplateRow, id)
-            if r: s.delete(r); s.commit()
+            if r:
+                s.exec(delete(TemplateFileRow).where(TemplateFileRow.template_id == id))
+                s.delete(r); s.commit()
             return r is not None
+
+    def files(self, template_id: int) -> list[Attachment]:
+        with Session(self.engine) as s:
+            stmt = select(TemplateFileRow).where(TemplateFileRow.template_id == template_id).order_by(TemplateFileRow.id)
+            return [Attachment(r.filename, r.mime, r.data, r.id) for r in s.exec(stmt)]
+
+    def add_file(self, template_id: int, f: Attachment) -> Attachment:
+        with Session(self.engine) as s:
+            row = TemplateFileRow(template_id=template_id, filename=f.filename, mime=f.mime, data=f.data); s.add(row); s.commit(); s.refresh(row)
+            f.id = row.id
+        return f
+
+    def delete_file(self, template_id: int, file_id: int) -> bool:
+        with Session(self.engine) as s:
+            r = s.get(TemplateFileRow, file_id)
+            if not r or r.template_id != template_id: return False
+            s.delete(r); s.commit()
+            return True
 
     def get(self, id: int) -> EmailTemplate | None:
         with Session(self.engine) as s:

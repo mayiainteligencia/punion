@@ -11,9 +11,10 @@ from email.utils import formataddr, make_msgid, parsedate_to_datetime
 from html import unescape
 
 from app.application.ports import InboxMessage, MailerError, SentMessage
+from app.domain.template import Attachment
 
 
-def build_message(frm: str, name: str, to: str, subject: str, body: str, html: str | None, logo: bytes | None) -> tuple[EmailMessage, str]:
+def build_message(frm: str, name: str, to: str, subject: str, body: str, html: str | None, logo: bytes | None, files: list[Attachment] = []) -> tuple[EmailMessage, str]:
     msg = EmailMessage()
     mid = make_msgid(domain=frm.split('@')[-1])
     msg['Message-ID'], msg['Subject'], msg['To'] = mid, subject, to
@@ -23,6 +24,12 @@ def build_message(frm: str, name: str, to: str, subject: str, body: str, html: s
         msg.add_alternative(html, subtype='html')
         if logo and 'cid:logo' in html:
             msg.get_payload()[1].add_related(logo, 'image', 'png', cid='<logo>', disposition='inline')  # incrustado, se ve sin «mostrar imágenes»
+    inline = [f for f in files if html and f.cid and f'cid:{f.cid}' in html]
+    for f in inline:
+        msg.get_payload()[1].add_related(f.data, *f.mime.split('/'), cid=f'<{f.cid}>', disposition='inline', filename=f.filename)
+    for f in files:  # va después: add_attachment convierte el mensaje en multipart/mixed
+        if f not in inline:
+            msg.add_attachment(f.data, *f.mime.split('/'), filename=f.filename)
     return msg, mid
 
 
@@ -84,8 +91,8 @@ class SmtpMailer:
     def check(self) -> None:
         self._smtp().quit()
 
-    def send(self, to: str, subject: str, body: str, html: str | None = None) -> SentMessage:
-        msg, mid = build_message(self.user, self.name, to, subject, body, html, self._logo())
+    def send(self, to: str, subject: str, body: str, html: str | None = None, files: list[Attachment] = []) -> SentMessage:
+        msg, mid = build_message(self.user, self.name, to, subject, body, html, self._logo(), files)
         s = self._smtp()
         try:
             s.send_message(msg)

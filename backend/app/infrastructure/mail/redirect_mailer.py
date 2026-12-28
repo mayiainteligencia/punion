@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from app.application.ports import InboxMessage, Mailer, SentMessage
+from app.domain.template import Attachment
 
 
 class RedirectMailer:
@@ -9,7 +10,7 @@ class RedirectMailer:
 
     def check(self) -> None: self.inner.check()
 
-    def send(self, to: str, subject: str, body: str, html: str | None = None) -> SentMessage:
-        return self.inner.send(self.to, f'[PRUEBA · iba para {to}] {subject}', body, html)
+    def send(self, to: str, subject: str, body: str, html: str | None = None, files: list[Attachment] = []) -> SentMessage:
+        return self.inner.send(self.to, f'[PRUEBA · iba para {to}] {subject}', body, html, files)
 
     def fetch_inbox(self, since: datetime) -> list[InboxMessage]: return self.inner.fetch_inbox(since)

@@ -14,9 +14,10 @@ export interface ResultadoImport { file: string; rows_total: number; imported: n
 
 export type TipoPlantilla = 'primer_contacto' | 'seguimiento';
 export interface PlantillaIn { name: string; kind: TipoPlantilla; subject: string; body: string }
-export interface PlantillaApi extends PlantillaIn { id: number }
+export interface ArchivoApi { id: number; filename: string; size: number }
+export interface PlantillaApi extends PlantillaIn { id: number; files: ArchivoApi[] }
 export interface CampanaApi { id: number; name: string; template_id: number; status: 'borrador' | 'enviando' | 'enviada'; created_at: string; sent_at: string | null; prospects: number }
-export interface VistaPreviaApi { prospect_id: number; to: string; subject: string; body: string; html: string }
+export interface VistaPreviaApi { prospect_id: number; to: string; subject: string; body: string; html: string; attachments: string[] }
 
 export type ModoEnvio = 'simulado' | 'prueba' | 'real';
 export type ProveedorCorreo = 'none' | 'outlook_graph' | 'gmail_smtp' | 'smtp';
@@ -115,6 +116,8 @@ export const api = {
   plantillas: () => req<PlantillaApi[]>('/templates'),
   crearPlantilla: (t: PlantillaIn) => req<PlantillaApi>('/templates', json('POST', t)),
   editarPlantilla: (id: number, t: PlantillaIn) => req<PlantillaApi>(`/templates/${id}`, json('PUT', t)),
+  subirArchivo: (id: number, f: File) => { const fd = new FormData(); fd.append('file', f); return req<PlantillaApi>(`/templates/${id}/files`, { method: 'POST', body: fd }); },
+  quitarArchivo: (id: number, fileId: number) => del(`/templates/${id}/files/${fileId}`),
   campanas: () => req<CampanaApi[]>('/campaigns'),
   crearCampana: (c: { name: string; template_id: number; prospect_ids: number[] }) => req<CampanaApi>('/campaigns', json('POST', c)),
   vistaPrevia: (id: number) => req<VistaPreviaApi[]>(`/campaigns/${id}/preview?limit=5`),

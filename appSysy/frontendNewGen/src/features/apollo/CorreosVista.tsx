@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Eye, Pencil, Plus, Send, Settings, Trash2 } from 'lucide-react';
-import { api, type AjustesApi, type CampanaApi, type DestinatarioApi, type EnvioApi, type PlantillaApi, type PlantillaIn, type ProspectoApi, type VistaPreviaApi } from '../../infrastructure/apollo/api';
+import { api, type AjustesApi, type ArchivoApi, type CampanaApi, type DestinatarioApi, type EnvioApi, type PlantillaApi, type PlantillaIn, type ProspectoApi, type VistaPreviaApi } from '../../infrastructure/apollo/api';
 import { BentoItem } from '../../ui/layouts/BentoGrid';
 import { Aviso, Ayuda, Boton, Card, DataTable, Etiqueta, Modal, Select, TextField, useToast } from '../../ui/widgets';
 import { Confirmar } from './Confirmar';
@@ -11,6 +11,7 @@ const TIPO = { primer_contacto: 'Primer contacto', seguimiento: 'Seguimiento' } 
 const VACIA: PlantillaIn = { name: '', kind: 'primer_contacto', subject: '', body: '' };
 const VARS = ['{nombre}', '{empresa}', '{cargo}'] as const;
 const fila = { display: 'flex', gap: 8, justifyContent: 'flex-end' } as const;
+const archivo = { display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5, overflowWrap: 'anywhere' } as const;
 
 export function CorreosVista({ subId, onNavegar }: VistaProps) {
   const toast = useToast();
@@ -18,7 +19,7 @@ export function CorreosVista({ subId, onNavegar }: VistaProps) {
   const [campanas, setCampanas] = useState<CampanaApi[]>([]);
   const [prospectos, setProspectos] = useState<ProspectoApi[]>([]);
   const [error, setError] = useState('');
-  const [editando, setEditando] = useState<{ id?: number; datos: PlantillaIn } | null>(null);
+  const [editando, setEditando] = useState<{ id?: number; datos: PlantillaIn; archivos: ArchivoApi[]; nuevos: File[]; quitar: number[] } | null>(null);
   const [nueva, setNueva] = useState<{ name: string; template_id: string; archivo: string } | null>(null);
   const [previa, setPrevia] = useState<{ id: number; nombre: string; items: VistaPreviaApi[] } | null>(null);
   const [errModal, setErrModal] = useState('');
@@ -56,10 +57,21 @@ export function CorreosVista({ subId, onNavegar }: VistaProps) {
 
   const guardarPlantilla = async () => {
     if (!editando) return;
+    let id = editando.id;
     try {
-      await (editando.id ? api.editarPlantilla(editando.id, editando.datos) : api.crearPlantilla(editando.datos));
+      id = (await (id ? api.editarPlantilla(id, editando.datos) : api.crearPlantilla(editando.datos))).id;
+      for (const a of editando.quitar) await api.quitarArchivo(id, a);
+      for (const f of editando.nuevos) await api.subirArchivo(id, f);
       toast({ titulo: 'Plantilla guardada', msg: editando.datos.name }); setEditando(null); setErrModal(''); cargar();
-    } catch (e) { setErrModal(e instanceof Error ? e.message : 'No se pudo guardar'); }
+    } catch (e) {
+      setErrModal(e instanceof Error ? e.message : 'No se pudo guardar');
+      // el texto ya quedó guardado: se refleja lo que hay en el servidor para que reintentar no duplique nada
+      if (id) {
+        const t = (await api.plantillas().catch(() => [])).find(p => p.id === id);
+        if (t) setEditando({ id, datos: editando.datos, archivos: t.files, nuevos: [], quitar: [] });
+        cargar();
+      }
+    }
   };
 
   const crearCampana = async () => {
@@ -158,6 +170,27 @@ export function CorreosVista({ subId, onNavegar }: VistaProps) {
         </div>
       </label>
 
+      <div className="w-field">
+        <span className="correos__lbl">
+          Imágenes y PDF
+          <Ayuda titulo="Archivos del correo" texto="Las imágenes (PNG, JPG, GIF) se ven dentro del correo, después del texto y antes de tu firma. Los PDF van como archivo adjunto. Máximo 3 MB en total." />
+        </span>
+        {editando.archivos.filter(a => !editando.quitar.includes(a.id)).map(a => (
+          <div key={a.id} style={archivo}>
+            <span>{a.filename} · {Math.ceil(a.size / 1024)} KB</span>
+            <Boton type="button" variante="borde" aria-label={`Quitar ${a.filename}`} title="Quitar" onClick={() => setEditando({ ...editando, quitar: [...editando.quitar, a.id] })}><Trash2 size={13} /></Boton>
+          </div>
+        ))}
+        {editando.nuevos.map((f, i) => (
+          <div key={i} style={archivo}>
+            <span>{f.name} · {Math.ceil(f.size / 1024)} KB (se sube al guardar)</span>
+            <Boton type="button" variante="borde" aria-label={`Quitar ${f.name}`} title="Quitar" onClick={() => setEditando({ ...editando, nuevos: editando.nuevos.filter((_, j) => j !== i) })}><Trash2 size={13} /></Boton>
+          </div>
+        ))}
+        <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif" aria-label="Adjuntar imágenes o PDF"
+          onChange={e => { const fs = Array.from(e.target.files ?? []); e.target.value = ''; setEditando({ ...editando, nuevos: [...editando.nuevos, ...fs] }); }} />
+      </div>
+
       <div className="correos__pie">
         <div className="correos__pie-head">
           <span className="correos__lbl">
@@ -192,13 +225,13 @@ export function CorreosVista({ subId, onNavegar }: VistaProps) {
       {modalBorrar}
       {error && <BentoItem size="bar"><Aviso tipo="alerta">{error}</Aviso></BentoItem>}
       <BentoItem size="huge">
-        <Card titulo="Plantillas de correo" derecha={<Boton onClick={() => setEditando({ datos: VACIA })}><Plus size={14} /> Nueva</Boton>} flush>
+        <Card titulo="Plantillas de correo" derecha={<Boton onClick={() => setEditando({ datos: VACIA, archivos: [], nuevos: [], quitar: [] })}><Plus size={14} /> Nueva</Boton>} flush>
           <DataTable keyOf={p => String(p.id)} vacio="Aún no tienes plantillas." filas={plantillas} columnas={[
             { titulo: 'Plantilla', render: p => <b>{p.name}</b> },
             { titulo: 'Asunto', render: p => p.subject },
             { titulo: 'Tipo', render: p => TIPO[p.kind] },
             { titulo: '', render: p => <span style={{ display: 'flex', gap: 6 }}>
-              <Boton variante="borde" onClick={() => setEditando({ id: p.id, datos: { name: p.name, kind: p.kind, subject: p.subject, body: p.body } })}><Pencil size={14} /> Editar</Boton>
+              <Boton variante="borde" onClick={() => setEditando({ id: p.id, datos: { name: p.name, kind: p.kind, subject: p.subject, body: p.body }, archivos: p.files, nuevos: [], quitar: [] })}><Pencil size={14} /> Editar</Boton>
               <Boton variante="borde" aria-label="Eliminar plantilla" title="Eliminar" onClick={() => setBorrar({ tipo: 'plantilla', id: p.id, nombre: p.name })}><Trash2 size={14} /></Boton>
             </span> },
           ]} />
@@ -278,6 +311,7 @@ export function CorreosVista({ subId, onNavegar }: VistaProps) {
               <small>Para: {i.to}</small><b>{i.subject}</b>
               {/* sandbox sin scripts: el HTML del correo se ve igual que llegará, sin poder ejecutar nada */}
               <iframe className="correos__frame" sandbox="" srcDoc={i.html} title={`Correo para ${i.to}`} />
+              {i.attachments.length > 0 && <small>Adjuntos: {i.attachments.join(', ')}</small>}
             </div>
           ))}
           <div className="correos__prueba">

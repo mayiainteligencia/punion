@@ -45,6 +45,8 @@ def send_campaign(campaign_id: int, *, templates: TemplateRepo, prospects: Prosp
     persist=False (DRY_RUN / TEST_RECIPIENT): no toca estados ni eventos, para poder repetir la prueba."""
     c = campaigns.get(campaign_id)
     t = templates.get(c.template_id)
+    files = templates.files(t.id)
+    images = [f.cid for f in files if f.cid]
     por_id = {p.id: p for p in prospects.list()}
     pend = [por_id[i] for i in campaigns.pending_ids(campaign_id) if i in por_id]
     r = SendResult()
@@ -61,7 +63,7 @@ def send_campaign(campaign_id: int, *, templates: TemplateRepo, prospects: Prosp
         subject, body = render(t, p)
         try:
             if r.sent and delay: sleep(delay)
-            m = mailer.send(p.email, subject, body, render_html(t, p, signature) if signature else None)
+            m = mailer.send(p.email, subject, body, render_html(t, p, signature, images) if signature else None, files)
         except MailerError as e:
             r.stopped = f'error: {e}'
             break
@@ -92,9 +94,10 @@ def send_test(campaign_id: int, to: str, *, templates: TemplateRepo, prospects: 
         raise SendError('La campaña no tiene prospectos')
     t = templates.get(c.template_id)
     subject, body = render(t, p)
+    files = templates.files(t.id)
     try:
         mailer.check()
-        mailer.send(to.strip(), f'[PRUEBA] {subject}', body, render_html(t, p, signature) if signature else None)
+        mailer.send(to.strip(), f'[PRUEBA] {subject}', body, render_html(t, p, signature, [f.cid for f in files if f.cid]) if signature else None, files)
     except MailerError as e:
         raise SendError(str(e))
     return subject

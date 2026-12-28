@@ -57,8 +57,15 @@ class TemplateIn(BaseModel):
     body: str = Field(min_length=1)
 
 
+class TemplateFileOut(BaseModel):
+    id: int
+    filename: str
+    size: int
+
+
 class TemplateOut(TemplateIn):
     id: int
+    files: list[TemplateFileOut] = []
 
 
 IntList = list[int]  # el campo `list` tapa al tipo dentro de la clase
@@ -87,6 +94,7 @@ class PreviewOut(BaseModel):
     subject: str
     body: str
     html: str
+    attachments: list[str] = []
 
 
 class SendIn(BaseModel):

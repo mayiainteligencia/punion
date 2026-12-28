@@ -8,6 +8,7 @@ import msal
 import requests
 
 from app.application.ports import InboxMessage, MailerError, SentMessage
+from app.domain.template import Attachment
 
 SCOPES = ['Mail.Send', 'Mail.ReadWrite']  # offline_access / openid los añade MSAL solo
 GRAPH = 'https://graph.microsoft.com/v1.0'
@@ -98,7 +99,7 @@ class GraphMailer:
         return {'@odata.type': '#microsoft.graph.fileAttachment', 'name': 'logo.png', 'contentType': 'image/png', 'isInline': True,
                 'contentId': 'logo', 'contentBytes': base64.b64encode(open(self.logo_path, 'rb').read()).decode()}
 
-    def send(self, to: str, subject: str, body: str, html: str | None = None) -> SentMessage:
+    def send(self, to: str, subject: str, body: str, html: str | None = None, files: list[Attachment] = []) -> SentMessage:
         h = {'Authorization': f'Bearer {self._token()}'}
         try:
             # borrador primero: así conservamos id y conversationId para detectar respuestas
@@ -106,6 +107,11 @@ class GraphMailer:
                         'body': {'contentType': 'HTML', 'content': html} if html else {'contentType': 'Text', 'content': body}}
             if html and 'cid:logo' in html and (logo := self._logo()):
                 msg_json['attachments'] = [logo]  # logo incrustado: se ve sin pedir «mostrar imágenes»
+            for f in files:
+                inline = bool(html and f.cid and f'cid:{f.cid}' in html)
+                msg_json.setdefault('attachments', []).append({
+                    '@odata.type': '#microsoft.graph.fileAttachment', 'name': f.filename, 'contentType': f.mime, 'isInline': inline,
+                    'contentBytes': base64.b64encode(f.data).decode(), **({'contentId': f.cid} if inline else {})})
             d = requests.post(f'{GRAPH}/me/messages', headers=h, timeout=30, json=msg_json)
             d.raise_for_status()
             msg = d.json()

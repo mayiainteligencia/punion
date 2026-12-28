@@ -8,7 +8,7 @@ import { Confirmar } from './Confirmar';
 import type { VistaProps } from './registro';
 
 const MOTIVO: Record<string, string> = {
-  sin_email: 'sin correo', email_no_verificado: 'correo no verificado', descalificado: 'descalificado en Apollo', duplicado_en_archivo: 'duplicado en el archivo',
+  sin_email: 'sin correo', email_no_verificado: 'correo no verificado', descalificado: 'descalificado en Apollo', duplicado_en_archivo: 'duplicado en el archivo', ya_contactado: 'ya contactados (no entran a campañas)',
 };
 const motivos = (r: Record<string, number>) => Object.entries(r).map(([k, n]) => `${n} ${MOTIVO[k] ?? k}`).join(', ') || '—';
 

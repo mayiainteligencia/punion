@@ -39,12 +39,13 @@ class Signature:
     logo: bool = True  # el adaptador de correo adjunta el logo como cid:logo
 
 
-def render_html(t: EmailTemplate, p: Prospect, sig: Signature) -> str:
+def render_html(t: EmailTemplate, p: Prospect, sig: Signature, images: list[str] = []) -> str:
     """Correo sobrio (casi texto + firma con logo): con estilos en línea y tablas, que es lo que Outlook/Gmail respetan.
     Todo dato de Apollo/plantilla se escapa: un nombre con «<» no rompe ni inyecta HTML."""
     vals = {'nombre': p.first_name, 'empresa': p.company, 'cargo': p.title}
     cuerpo = re.sub(r'\{(nombre|empresa|cargo)\}', lambda m: vals[m.group(1)], t.body)
     parrafos = ''.join(f'<p style="margin:0 0 12px">{escape(x).replace(chr(10), "<br>")}</p>' for x in re.split(r'\n\s*\n', cuerpo.strip()))
+    parrafos += ''.join(f'<p style="margin:0 0 12px"><img src="cid:{c}" alt="" width="560" style="display:block;max-width:100%;height:auto;border:0"></p>' for c in images)
     datos = ' · '.join(escape(x) for x in (sig.title, sig.phone) if x)
     firma = (
         '<table cellpadding="0" cellspacing="0" style="margin-top:18px;border-top:2px solid #1E6BFF"><tr>'

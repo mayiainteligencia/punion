@@ -100,7 +100,8 @@ def _seed_config(env, dry_run: bool | None, test_recipient: str | None, per_day:
 def create_app(db_path: str | None = None, *, mailer=None, dry_run: bool | None = None, test_recipient: str | None = None,
                per_day: int | None = None, delay: float | None = None, require_auth: bool | None = None) -> FastAPI:
     env = os.environ.get
-    actual_db = db_path or env('DB_PATH', 'data/app.db')
+    # relativa a backend/, no a la carpeta de arranque: si no, se abre una BD vacía y «desaparecen» los prospectos
+    actual_db = db_path or os.path.join(os.path.dirname(__file__), '..', env('DB_PATH', 'data/app.db'))
     data_dir = os.path.dirname(os.path.abspath(actual_db)) or '.'
     key_env = env('SECRET_KEY', '').encode()
     key = key_env if key_env else load_or_create_key(os.path.join(data_dir, 'secret.key'))

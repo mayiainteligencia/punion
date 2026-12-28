@@ -55,6 +55,7 @@ class _Fake:  # repos en memoria
         for p in ps: self.rows[p.apollo_contact_id or p.email] = p
         return len(ps), 0
     def add(self, f): self.files.append(f); return f
+    def list(self): return [*self.rows.values()]
 
 
 def test_caso_de_uso_dedupe_en_archivo():

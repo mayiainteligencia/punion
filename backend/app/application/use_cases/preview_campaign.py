@@ -9,10 +9,11 @@ def preview_campaign(campaign_id: int, limit: int, templates: TemplateRepo, pros
         return None
     t = templates.get(c.template_id)
     ids = set(campaigns.prospect_ids(campaign_id))
+    images = [f.cid for f in templates.files(t.id) if f.cid]
     out = []
     for p in prospects.list():
         if p.id in ids:
-            out.append((p, *render(t, p), render_html(t, p, signature) if signature else ''))
+            out.append((p, *render(t, p), render_html(t, p, signature, images) if signature else ''))
             if len(out) >= limit:
                 break
     return out
