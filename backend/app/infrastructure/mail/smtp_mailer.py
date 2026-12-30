@@ -80,9 +80,12 @@ class SmtpMailer:
         try:
             s = smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=30)
             s.starttls()
+        except (smtplib.SMTPException, OSError) as e:
+            raise MailerError(f'No se pudo conectar al servidor SMTP: {e}')
+        try:
             s.login(self.user, self.password)
             return s
-        except smtplib.SMTPAuthenticationError:
+        except (smtplib.SMTPAuthenticationError, smtplib.SMTPServerDisconnected):  # Gmail: 535 a AUTH PLAIN y corta la conexión al reintentar con AUTH LOGIN
             raise MailerError('Correo o contraseña de aplicación rechazados (¿usaste la contraseña normal en vez de una de aplicación? '
                               'En Microsoft 365 el administrador también puede tener SMTP AUTH desactivado)')
         except (smtplib.SMTPException, OSError) as e:

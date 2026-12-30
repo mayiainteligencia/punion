@@ -42,6 +42,7 @@ class FakeSMTP:
     def __init__(self, *a, **k): self.enviados, self.login_ok = [], None; FakeSMTP.instancias.append(self)
     def starttls(self): pass
     def login(self, u, p):
+        if p == 'corta': raise sm.smtplib.SMTPServerDisconnected('Connection unexpectedly closed')  # lo que hace Gmail
         if p != 'bien': raise sm.smtplib.SMTPAuthenticationError(535, b'bad')
     def send_message(self, m): self.enviados.append(m)
     def quit(self): pass
@@ -54,6 +55,8 @@ def test_send_y_errores_de_auth(monkeypatch):
     assert r.message_id == r.conversation_id and FakeSMTP.instancias[-1].enviados[0]['To'] == 'a@b.mx'
     with pytest.raises(MailerError, match='contraseña de aplicación'):
         sm.SmtpMailer('yo@outlook.com', 'mal').check()
+    with pytest.raises(MailerError, match='contraseña de aplicación'):
+        sm.SmtpMailer('yo@gmail.com', 'corta').check()
     with pytest.raises(MailerError, match='Falta SMTP_USER'):
         sm.SmtpMailer('', '').check()
 
